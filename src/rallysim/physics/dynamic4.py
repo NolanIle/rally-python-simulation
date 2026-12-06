@@ -107,47 +107,14 @@ class FourWheelDynamic:
         accel_long = direction * drive - np.sign(vx) * resistance
         accel_long = np.where(stopped & (speed < 1e-9), direction * drive, accel_long)
 
-        # --- wheel loads ---
-        # Static split from the centre of gravity, then weight shifts fore and
-        # aft under acceleration and side to side in a corner. The lateral
-        # shift uses last step's lateral acceleration: it depends on the tyre
-        # forces, which depend on the loads, so resolving it exactly would need
-        # iteration. At 200 Hz the 5 ms lag is harmless, and the longitudinal
-        # term in dynamic.py already works the same way.
         weight = p.mass * GRAVITY
         static_front = weight * p.cg_to_rear / p.wheelbase
         static_rear = weight * p.cg_to_front / p.wheelbase
         reference_front = static_front / 2.0
         reference_rear = static_rear / 2.0
 
-        long_transfer = p.mass * accel_long * p.cg_height / p.wheelbase
-        axle_front = static_front - long_transfer
-        axle_rear = static_rear + long_transfer
-
-        # Cornering acceleration from last step's motion. Using the full
-        # body-frame value would need the tyre forces we are about to compute.
-        cornering_accel = yaw_rate * vx
-        lat_transfer = p.mass * cornering_accel * p.cg_height / p.track_width
-        # How the sideways shift divides between the axles is the car's balance
-        # knob: loading the front pair harder makes it understeer first.
-        lat_front = lat_transfer * p.front_roll_fraction
-        lat_rear = lat_transfer * (1.0 - p.front_roll_fraction)
-
-        # A wheel cannot pull on the road, so once the inside one lifts the
-        # whole axle load sits on the outside wheel. Cap the transfer at half
-        # the axle load rather than clamping each wheel on its own: clamping
-        # independently would leave the outside wheel carrying its inflated
-        # share while the inside carries zero, inventing weight the car does
-        # not have.
-        half_front = np.maximum(axle_front, 0.0) / 2.0
-        half_rear = np.maximum(axle_rear, 0.0) / 2.0
-        lat_front = np.clip(lat_front, -half_front, half_front)
-        lat_rear = np.clip(lat_rear, -half_rear, half_rear)
-
-        load_fl = half_front - lat_front
-        load_fr = half_front + lat_front
-        load_rl = half_rear - lat_rear
-        load_rr = half_rear + lat_rear
+        loads = self._wheel_loads(vx, yaw_rate, accel_long)
+        load_fl, load_fr, load_rl, load_rr = loads[0], loads[1], loads[2], loads[3]
 
         # --- slip angles ---
         # Both wheels on an axle share a slip angle: they differ only through
@@ -229,26 +196,47 @@ class FourWheelDynamic:
         new_state[:, YAW_RATE] = yaw_rate_new
         return new_state
 
-    def wheel_loads(self, state: np.ndarray) -> np.ndarray:
-        """Vertical load on each wheel [N], as (n_cars, 4) front-left first.
+    def _wheel_loads(
+        self, vx: np.ndarray, yaw_rate: np.ndarray, accel_long: np.ndarray
+    ) -> np.ndarray:
+        """Vertical load on each wheel [N], as (4, n_cars) front-left first.
 
-        Exposed for telemetry and tests; `step` computes these internally.
+        Weight sits where the centre of gravity puts it, then shifts fore and
+        aft under acceleration and side to side in a corner. The cornering part
+        uses the motion the car already has: the exact value depends on the
+        tyre forces, which depend on these loads, so solving it properly would
+        need iteration. At 200 Hz the one-step lag is 5 ms, and the fore-aft
+        term in dynamic.py already works the same way.
         """
         p = self.params
-        vx = state[:, SPEED]
         weight = p.mass * GRAVITY
         static_front = weight * p.cg_to_rear / p.wheelbase
         static_rear = weight * p.cg_to_front / p.wheelbase
 
-        lat_transfer = p.mass * (state[:, YAW_RATE] * vx) * p.cg_height / p.track_width
-        half_front = static_front / 2.0
-        half_rear = static_rear / 2.0
-        # Capped the same way as in `step`, so a lifted wheel hands its load to
-        # the other side of the axle instead of it disappearing.
-        lat_front = np.clip(lat_transfer * p.front_roll_fraction, -half_front, half_front)
-        lat_rear = np.clip(lat_transfer * (1.0 - p.front_roll_fraction), -half_rear, half_rear)
+        # Capped so an axle cannot be pushed past empty: beyond that the car
+        # would be doing a wheelie or a stoppie, which this model does not
+        # represent, and letting it through would invent weight the same way
+        # clamping each axle on its own would.
+        long_transfer = p.mass * accel_long * p.cg_height / p.wheelbase
+        long_transfer = np.clip(long_transfer, -static_rear, static_front)
+        half_front = (static_front - long_transfer) / 2.0
+        half_rear = (static_rear + long_transfer) / 2.0
 
-        return np.column_stack(
+        lat_transfer = p.mass * (yaw_rate * vx) * p.cg_height / p.track_width
+        # How the sideways shift divides between the axles is the car's balance
+        # knob: loading the front pair harder makes it understeer first.
+        lat_front = lat_transfer * p.front_roll_fraction
+        lat_rear = lat_transfer * (1.0 - p.front_roll_fraction)
+
+        # A wheel cannot pull on the road, so once the inside one lifts the
+        # whole axle load sits on the outside wheel. Cap the transfer at half
+        # the axle load rather than clamping each wheel on its own: clamping
+        # independently would leave the outside wheel with its inflated share
+        # while the inside carries zero, inventing weight the car does not have.
+        lat_front = np.clip(lat_front, -half_front, half_front)
+        lat_rear = np.clip(lat_rear, -half_rear, half_rear)
+
+        return np.stack(
             [
                 half_front - lat_front,
                 half_front + lat_front,
@@ -256,3 +244,13 @@ class FourWheelDynamic:
                 half_rear + lat_rear,
             ]
         )
+
+    def wheel_loads(self, state: np.ndarray, accel_long: np.ndarray | float = 0.0) -> np.ndarray:
+        """Vertical load on each wheel [N], as (n_cars, 4) front-left first.
+
+        For telemetry and tests. `accel_long` is the car's current longitudinal
+        acceleration, which shifts weight fore and aft; leave it out to see the
+        loads for a car that is neither accelerating nor braking.
+        """
+        accel = np.broadcast_to(np.asarray(accel_long, dtype=float), state[:, SPEED].shape)
+        return self._wheel_loads(state[:, SPEED], state[:, YAW_RATE], accel).T

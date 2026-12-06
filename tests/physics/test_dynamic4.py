@@ -100,12 +100,33 @@ def test_wheel_loads_always_sum_to_the_car_weight(model):
     """A lifted wheel hands its load to the other side, it does not vanish.
 
     Clamping each wheel at zero on its own would leave the outside wheel with
-    an inflated share and invent weight the car does not have.
+    an inflated share and invent weight the car does not have. Checked through
+    the same helper `step` uses, and across braking and acceleration so the
+    fore-aft transfer is covered too.
     """
     weight = model.params.mass * 9.81
     for steer in (0.0, 0.3, 0.7, 1.0):
         state = cornering(model, 100.0, steer)
-        assert model.wheel_loads(state)[0].sum() == pytest.approx(weight, rel=1e-9)
+        for accel_long in (0.0, 8.0, -8.0, 40.0, -40.0):
+            loads = model.wheel_loads(state, accel_long)[0]
+            assert loads.sum() == pytest.approx(weight, rel=1e-9)
+            assert (loads >= 0.0).all()
+
+
+def test_wheel_loads_match_what_the_model_uses(model):
+    """Telemetry must report the loads the physics actually ran on.
+
+    `wheel_loads` and `step` share one helper precisely so they cannot drift
+    apart; this pins that down.
+    """
+    state = cornering(model, 100.0, 0.6)
+    inputs = make_inputs(1)
+    inputs[:, STEER_IN] = 0.6
+    reported = model.wheel_loads(state, 0.0)[0]
+    internal = model._wheel_loads(
+        state[:, SPEED], state[:, YAW_RATE], np.zeros_like(state[:, SPEED])
+    )
+    np.testing.assert_allclose(reported, internal[:, 0])
 
 
 def test_a_wheel_can_lift_without_breaking_anything(model):
