@@ -65,6 +65,25 @@ def test_negative_mass_is_rejected(tmp_path):
         load_car(write(tmp_path, data))
 
 
+def test_drive_split_round_trips():
+    assert load_car(CAR_FILE).drive_split_front == car_data()["drive_split_front"]
+
+
+def test_rear_wheel_drive_is_allowed(tmp_path):
+    """0 means rear-wheel drive, so it must not be rejected as non-positive."""
+    data = car_data()
+    data["drive_split_front"] = 0.0
+    assert load_car(write(tmp_path, data)).drive_split_front == 0.0
+
+
+def test_drive_split_outside_zero_to_one_is_rejected(tmp_path):
+    for bad in (-0.1, 1.5):
+        data = car_data()
+        data["drive_split_front"] = bad
+        with pytest.raises(ConfigError, match="drive_split_front"):
+            load_car(write(tmp_path, data))
+
+
 def test_axle_distances_must_match_the_wheelbase(tmp_path):
     """A car whose axle split disagrees with its wheelbase is impossible."""
     data = car_data()

@@ -38,6 +38,7 @@ class CarParams:
     rolling_resistance: float  # [m/s^2]
     max_reverse_speed: float  # [m/s], reverse is capped here
     reverse_accel_fraction: float  # 0..1, reverse acceleration as a share of max_accel
+    drive_split_front: float  # 0..1, share of drive force through the front axle
     # The rest is used by the dynamic model only; the kinematic model has no
     # tyres and gets its cornering limit from max_lateral_accel above.
     yaw_inertia: float  # [kg m^2], resistance to rotating about the vertical
@@ -62,6 +63,7 @@ _CAR_KEYS = (
     "rolling_resistance_m_s2",
     "max_reverse_speed_m_s",
     "reverse_accel_fraction",
+    "drive_split_front",
     "yaw_inertia_kg_m2",
     "cg_to_front_m",
     "cg_to_rear_m",
@@ -138,6 +140,7 @@ def load_car(path: str | Path) -> CarParams:
         rolling_resistance=float(data["rolling_resistance_m_s2"]),
         max_reverse_speed=float(data["max_reverse_speed_m_s"]),
         reverse_accel_fraction=float(data["reverse_accel_fraction"]),
+        drive_split_front=float(data["drive_split_front"]),
         yaw_inertia=float(data["yaw_inertia_kg_m2"]),
         cg_to_front=float(data["cg_to_front_m"]),
         cg_to_rear=float(data["cg_to_rear_m"]),
@@ -165,6 +168,9 @@ def load_car(path: str | Path) -> CarParams:
         raise ConfigError(f"{path}: values must be positive: {bad}")
     if params.reverse_accel_fraction > 1.0:
         raise ConfigError(f"{path}: reverse_accel_fraction must be <= 1")
+    # Not in the `positive` check above: 0 is a valid value, meaning rear drive.
+    if not 0.0 <= params.drive_split_front <= 1.0:
+        raise ConfigError(f"{path}: drive_split_front must be between 0 and 1")
     # The two axle distances are the wheelbase split about the centre of
     # gravity, so they have to add up or the car is geometrically impossible.
     axle_sum = params.cg_to_front + params.cg_to_rear
