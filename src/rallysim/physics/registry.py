@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from rallysim.core.config import MODELS, CarParams, ConfigError, SimParams
 from rallysim.physics.dynamic import DynamicBicycle
+from rallysim.physics.dynamic4 import FourWheelDynamic
 from rallysim.physics.kinematic import KinematicBicycle
 from rallysim.physics.model import VehicleModel
 
@@ -14,6 +15,12 @@ def build_model(sim: SimParams, car: CarParams) -> VehicleModel:
         return KinematicBicycle(car)
     if sim.model == "dynamic":
         return DynamicBicycle(
+            car,
+            blend_speed_low=sim.blend_speed_low,
+            blend_speed_high=sim.blend_speed_high,
+        )
+    if sim.model == "dynamic4":
+        return FourWheelDynamic(
             car,
             blend_speed_low=sim.blend_speed_low,
             blend_speed_high=sim.blend_speed_high,
