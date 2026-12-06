@@ -31,6 +31,13 @@ rolling_resistance_m_s2: 0.15  # estimate
 max_reverse_speed_m_s: 8.0     # ~29 km/h, estimate
 reverse_accel_fraction: 0.4    # reverse pulls weaker than first gear, estimate
 
+# How much of the drive force goes through the front axle: 0 is rear-wheel
+# drive, 1 is front-wheel drive, 0.5 is an even four-wheel-drive split. The
+# driven axle spends grip on putting power down, which is what lets the tail
+# step out under throttle, so this decides how the car behaves on power.
+# The Delta S4 is four-wheel drive with a rear bias.
+drive_split_front: 0.3         # estimate
+
 # --- dynamic model only, from here down ---
 
 # Mid-engined, so the weight sits towards the rear: roughly 42/58 front/rear.

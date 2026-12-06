@@ -355,6 +355,32 @@ def probe_throttle_off_oversteer(model):
     print("  More slip after lifting means weight moved off the rear axle.")
 
 
+def probe_power_and_braking(model):
+    section("10b. Where the longitudinal force goes: power and braking in a corner")
+    p = model.params
+    print(f"  drive split: {p.drive_split_front:.0%} front / {1 - p.drive_split_front:.0%} rear")
+    print("  Speed is held by a controller, so the figures are about grip being")
+    print("  spent on power or braking rather than about the car speeding up.")
+    print()
+    print("  manoeuvre            slip (deg)")
+    print("  " + "-" * 36)
+    for label, extra_throttle, brake in (
+        ("coasting through", 0.0, 0.0),
+        ("on the power", 1.0, 0.0),
+        ("braking into it", 0.0, 0.5),
+    ):
+        target = 100.0 / 3.6
+        state = state_at_speed(model, 100.0)
+        for _ in range(int(round(4.0 / DT))):
+            error = target - state[0, SPEED]
+            inputs = _held(0.8, float(np.clip(error * 0.5 + extra_throttle, 0.0, 1.0)), brake)
+            state = model.step(state, inputs, DT)
+        print(f"  {label:<22s} {final_slip(state):6.2f}")
+    print()
+    print("  A rear-driven car slides more on the power; a front-driven one")
+    print("  washes wide instead. Braking should move grip to the front axle.")
+
+
 def probe_blend_band(model):
     section("11. Low-speed blend: the handover must not jump")
     print("  The dynamic model cannot compute slip angles near zero speed, so it")
@@ -430,6 +456,10 @@ def main(argv=None):
             f"curvature={params.tyre_front.curvature:.2f} (the drift knob), "
             f"yaw inertia={params.yaw_inertia:.0f} kg m^2"
         )
+        print(
+            f"            drive split {params.drive_split_front:.0%} front / "
+            f"{1 - params.drive_split_front:.0%} rear"
+        )
         print(f"            blend band {sim.blend_speed_low:.1f}-{sim.blend_speed_high:.1f} m/s")
     else:
         print(f"            max_lateral_accel={params.max_lateral_accel:.1f} m/s^2")
@@ -454,6 +484,7 @@ def main(argv=None):
     if dynamic:
         probe_handbrake_turn(model)
         probe_throttle_off_oversteer(model)
+        probe_power_and_braking(model)
         probe_blend_band(model)
         spin_ok = probe_spin_sanity(model)
 
