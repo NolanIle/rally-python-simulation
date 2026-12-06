@@ -2,20 +2,22 @@
 
 Roughly in dependency order: each section mostly needs the ones above it.
 
+The vehicle model is good enough to build on. Everything after it needs stages
+to exist, so the stage generator is the thing that unblocks the most work; the
+remaining vehicle items make the car more realistic but block nothing.
+
 ## Vehicle model
 
-- [ ] **Drivetrain torque split.** The friction circle currently divides
-      longitudinal force 50/50 between the axles whatever the drivetrain, so
-      throttle takes grip from the front as much as the rear. Power-on oversteer
-      barely exists (3.5 deg of slip at full throttle), lifting off snaps the car
-      sideways (2.9 -> 67.8 deg), and trail braking does almost nothing (0.1 deg).
-      Needs a `drive_split_front` per car (~0.3 for the 4WD S4), with braking
-      still shared. This is the next thing to do.
+- [ ] **Four-wheel model with lateral load transfer**, so the inside wheels
+      unload and the car leans on its outside tyres. Keep the bicycle models
+      selectable alongside it (`model: dynamic4`). Needs a track width and a
+      real centre-of-gravity height as car parameters; `drive_split_front`
+      carries over, becoming per-wheel instead of per-axle.
 - [ ] Engine and gearbox: discrete gears, a torque curve instead of a flat power
-      limit, and engine braking. Right now acceleration is one smooth curve.
-- [ ] Differentials and the 4WD centre diff, once the torque split exists
-- [ ] Four-wheel model with lateral load transfer, so the inside wheels unload
-      and the car leans on its outside tyres
+      limit, and engine braking. Right now acceleration is one smooth curve, and
+      engine braking is lumped into general resistance rather than acting through
+      the driven axles.
+- [ ] Differentials and the 4WD centre diff, now that the torque split exists
 - [ ] Tyre relaxation length (force lagging the slip angle). Tried once and it
       made the yaw response ring, so it needs doing properly or not at all.
 - [ ] Suspension, pitch and roll. Needed before jumps and crests mean anything.
@@ -87,7 +89,25 @@ Roughly in dependency order: each section mostly needs the ones above it.
       1.39 g, which is plausible for Group B on tarmac, but nothing more.
 - [ ] The steering cap in `dynamic.py` keeps the front tyre near its force peak.
       It works, but the 0.5 factor on peak slip was found by experiment.
-- [ ] Centre-of-gravity height is hardcoded at 0.45 m in `dynamic.py`
+- [ ] Centre-of-gravity height is hardcoded at 0.45 m in `dynamic.py`. It feeds
+      load transfer and so the brake split; promote it to a car parameter when
+      the four-wheel model needs it anyway.
 - [ ] The low-speed blend band (3-6 m/s) is where hairpins happen; worth
       revisiting once stages have proper hairpins
 - [ ] `test_road.py` is a placeholder and should go once the generator exists
+
+## Measured behaviour worth knowing
+
+Not defects, but things that surprised us once and would surprise us again.
+
+- Lifting off mid-corner at the grip limit swings the car to about 70 deg of
+  slip before settling back under 1 deg. It looks alarming in the numbers but
+  it is a transient: the car scrubs off speed sideways and recovers, and from a
+  20 deg slide every steering input tested brings it back within 1.5 s. Both
+  axles saturate together, so this is the whole car sliding rather than the rear
+  stepping out.
+- The S4 resists power-on oversteer on tarmac: full throttle only consumes about
+  80% of the rear grip budget, so the friction circle barely bites. The effect
+  is obvious on low grip (7 -> 17 deg of slip on gravel with rear drive), which
+  is physically right rather than a tuning error. Expect it to matter much more
+  once surfaces exist.
