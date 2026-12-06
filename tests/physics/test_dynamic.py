@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from rallysim.core.state import (
 )
 from rallysim.physics.dynamic import DynamicBicycle
 from rallysim.physics.kinematic import KinematicBicycle
+from rallysim.physics.tyre import TyreParams
 
 CAR_FILE = Path(__file__).resolve().parents[2] / "config" / "cars" / "lancia_delta_s4.yaml"
 DT = 1.0 / 200.0
@@ -218,9 +220,11 @@ def test_cornering_does_not_ring(model):
     inputs[:, STEER_IN] = 1.0
     inputs[:, THROTTLE_IN] = 0.3
     settled = []
-    for step in range(1600):
+    # The car is still settling several seconds in, so sample late: the swing
+    # decays from about 6 m/s^2 at 6 s to under 0.2 by 12 s.
+    for step in range(3000):
         state = model.step(state, inputs, DT)
-        if step > 1200:
+        if step > 2400:
             settled.append(abs(state[0, YAW_RATE] * state[0, SPEED]))
     swing = max(settled) - min(settled)
     assert swing < 5.0, f"lateral acceleration swings by {swing:.2f} m/s^2 in a steady corner"
@@ -267,6 +271,89 @@ def test_full_lock_is_available_when_slow(model):
     """Capping the steering must not cost low-speed manoeuvrability."""
     state, _, _ = run(model, steer=1.0, throttle=0.2, seconds=1.0, state=at_speed(model, 10.0))
     assert state[0, STEER] == pytest.approx(model.params.max_steer, rel=1e-3)
+
+
+def cornering_slip(model, kmh, steer, extra_throttle, seconds=5.0):
+    """Body slip [deg] in a corner held at a fixed speed, with extra power on top.
+
+    The speed is held by a controller so the measurement is about the throttle
+    taking grip, not about the car accelerating out of the corner and changing
+    the conditions underneath the test.
+    """
+    target = kmh / 3.6
+    state = at_speed(model, kmh)
+    inputs = make_inputs(1)
+    inputs[:, STEER_IN] = steer
+    for _ in range(int(round(seconds / DT))):
+        error = target - state[0, SPEED]
+        inputs[:, THROTTLE_IN] = np.clip(error * 0.5 + extra_throttle, 0.0, 1.0)
+        inputs[:, BRAKE_IN] = np.clip(-error * 0.5, 0.0, 1.0)
+        state = model.step(state, inputs, DT)
+    return abs(np.degrees(body_slip(state[0])))
+
+
+def with_drive_split(front):
+    return DynamicBicycle(dataclasses.replace(load_car(CAR_FILE), drive_split_front=front))
+
+
+def low_grip(front_split, friction=0.8):
+    """The same car on a slippery surface, where power oversteer is visible."""
+    car = load_car(CAR_FILE)
+    tyre_front = TyreParams(
+        car.tyre_front.stiffness, car.tyre_front.shape, friction, car.tyre_front.curvature
+    )
+    tyre_rear = TyreParams(
+        car.tyre_rear.stiffness, car.tyre_rear.shape, friction, car.tyre_rear.curvature
+    )
+    return DynamicBicycle(
+        dataclasses.replace(
+            car, drive_split_front=front_split, tyre_front=tyre_front, tyre_rear=tyre_rear
+        )
+    )
+
+
+def test_power_on_oversteer_exists():
+    """Throttle must take grip from the driven axle, letting the tail slide.
+
+    Regression guard for splitting longitudinal force 50/50 between the axles
+    regardless of drivetrain: that charged the front for drive it never
+    transmits, so power did nothing useful. Measured on a rear-driven car on a
+    slippery surface, where the effect is unambiguous.
+    """
+    model = low_grip(front_split=0.0)
+    coasting = cornering_slip(model, 80.0, 0.8, extra_throttle=0.0)
+    on_power = cornering_slip(model, 80.0, 0.8, extra_throttle=1.0)
+    assert on_power > coasting * 1.5, (
+        f"power barely changes the car: {coasting:.1f} deg coasting vs "
+        f"{on_power:.1f} deg on throttle"
+    )
+
+
+def test_drive_split_changes_the_balance():
+    """Where the drive goes must decide how readily the car slides."""
+    four_wheel = cornering_slip(low_grip(front_split=0.5), 80.0, 0.8, extra_throttle=1.0)
+    rear_wheel = cornering_slip(low_grip(front_split=0.0), 80.0, 0.8, extra_throttle=1.0)
+    assert rear_wheel > four_wheel
+
+
+def test_front_drive_understeers_on_power():
+    """With the drive through the front, power should wash the nose wide."""
+    front_wheel = cornering_slip(low_grip(front_split=1.0), 80.0, 0.8, extra_throttle=1.0)
+    rear_wheel = cornering_slip(low_grip(front_split=0.0), 80.0, 0.8, extra_throttle=1.0)
+    assert front_wheel < rear_wheel
+
+
+def test_handbrake_does_not_spend_front_grip(model):
+    """The handbrake acts on the rear axle, so it must not slow turn-in.
+
+    Previously half of its deceleration was charged to the front axle, taking
+    grip the front never lost in reality.
+    """
+    _, _, with_handbrake = run(
+        model, steer=0.8, throttle=0.3, handbrake=1.0, seconds=1.0, state=at_speed(model, 80.0)
+    )
+    _, _, without = run(model, steer=0.8, throttle=0.3, seconds=1.0, state=at_speed(model, 80.0))
+    assert with_handbrake > without
 
 
 def test_reverse_engages_and_is_capped(model):

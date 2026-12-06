@@ -110,10 +110,12 @@ class DynamicBicycle:
             throttle * engine_accel,
         )
 
-        resistance = p.rolling_resistance + p.drag_coeff * speed * speed
         # Whichever pedal is not driving acts as the brake.
-        resistance += np.where(in_reverse, throttle * p.max_brake, brake * p.max_brake)
-        resistance += handbrake * p.handbrake_decel
+        braking = np.where(in_reverse, throttle * p.max_brake, brake * p.max_brake)
+        handbraking = handbrake * p.handbrake_decel
+
+        resistance = p.rolling_resistance + p.drag_coeff * speed * speed
+        resistance += braking + handbraking
 
         accel_long = direction * drive - np.sign(vx) * resistance
         # At a standstill np.sign is 0, which would let the car creep off on
@@ -145,13 +147,32 @@ class DynamicBicycle:
         force_rear = lateral_force(slip_rear, load_rear * rear_grip, p.tyre_rear)
 
         # Friction circle: grip spent driving or braking is unavailable for
-        # cornering, so hard braking into a corner washes the nose wide.
-        long_per_axle = p.mass * accel_long / 2.0
+        # cornering. How much each axle spends depends on where the force goes
+        # through, which is not the same for the three sources:
+        #   drive     - only through the driven axle(s), per drive_split_front.
+        #               This is what lets the tail step out under throttle.
+        #   braking   - all four wheels brake, so split it in proportion to the
+        #               axle loads, which already shift forward under braking.
+        #   handbrake - rear axle only, like the lateral grip loss above.
+        # Drag and rolling resistance act on the body rather than through one
+        # axle, so they are left out of this split entirely.
+        drive_force = p.mass * direction * drive
+        brake_force = p.mass * braking * np.sign(vx)
+        handbrake_force = p.mass * handbraking * np.sign(vx)
+        total_load = np.maximum(load_front + load_rear, 1e-9)
+
+        long_front = drive_force * p.drive_split_front - brake_force * load_front / total_load
+        long_rear = (
+            drive_force * (1.0 - p.drive_split_front)
+            - brake_force * load_rear / total_load
+            - handbrake_force
+        )
+
         _, force_front = friction_circle(
-            long_per_axle, force_front, p.tyre_front.friction * load_front
+            long_front, force_front, p.tyre_front.friction * load_front
         )
         _, force_rear = friction_circle(
-            long_per_axle, force_rear, p.tyre_rear.friction * load_rear * rear_grip
+            long_rear, force_rear, p.tyre_rear.friction * load_rear * rear_grip
         )
 
         accel_lat = (force_front * np.cos(steer) + force_rear) / p.mass - yaw_rate * vx
