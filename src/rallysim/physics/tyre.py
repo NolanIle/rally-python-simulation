@@ -1,8 +1,14 @@
 """Tyre forces: the Pacejka "Magic Formula" and a friction circle.
 
 These are plain functions over numpy arrays with no knowledge of any vehicle
-layout, so a two-axle model and a future four-wheel model can both use them --
-the four-wheel version just passes four loads instead of two.
+layout, so a two-axle model and a four-wheel model can both use them: the
+four-wheel version passes four loads instead of two.
+
+Passing four loads is not on its own enough to make a four-wheel model behave
+differently. Peak force is proportional to load, so splitting an axle's load
+across two wheels and summing gives exactly the same answer as one wheel
+carrying all of it. Load sensitivity is what breaks that symmetry -- see
+TyreParams below.
 
 The Magic Formula gives a lateral force that rises with slip angle, *peaks*,
 then falls away again. That peak is what makes sliding possible: past it, more
@@ -31,22 +37,53 @@ class TyreParams:
         knob: E around 0.5 loses about a third of the peak force by 30 deg of
         slip (slidy but catchable), while E near 1.0 barely falls off at all
         and makes a slide impossible to hold.
+    load_sensitivity: how much grip a tyre loses as it is pressed harder. Real
+        tyres grip proportionally less under more load, so a heavily loaded
+        outside wheel cannot make up for an unloaded inside one. Zero makes
+        grip exactly proportional to load, which means transferring weight
+        between two tyres changes nothing in total -- and so makes a four-wheel
+        model behave identically to a two-axle one. Around 0.1 costs an axle
+        about a tenth of its grip at full lateral transfer.
     """
 
     stiffness: float
     shape: float
     friction: float
     curvature: float
+    load_sensitivity: float = 0.0
 
 
-def lateral_force(slip_angle: np.ndarray, load: np.ndarray, tyre: TyreParams) -> np.ndarray:
+# A tyre pressed far past its reference load would otherwise be given negative
+# grip, which is not a tyre any more.
+MIN_FRICTION = 0.1
+
+
+def lateral_force(
+    slip_angle: np.ndarray,
+    load: np.ndarray,
+    tyre: TyreParams,
+    reference_load: np.ndarray | float | None = None,
+) -> np.ndarray:
     """Lateral force [N] resisting a slip angle, for a given vertical load [N].
 
     Returns a force opposing the slip, so the sign is opposite to the slip
-    angle. Peak force scales with load, which is what lets load transfer
-    change the balance of the car once it is modelled.
+    angle. Peak force scales with load, which is what lets load transfer change
+    the balance of the car.
+
+    `reference_load` is the load this tyre carries at rest. Give it and the
+    friction coefficient falls as the tyre is loaded past that point; leave it
+    out and grip stays exactly proportional to load. It is an argument rather
+    than part of TyreParams because the same tyre sits at a different static
+    load front and rear, and at half the axle load once wheels are modelled
+    individually.
     """
-    peak = tyre.friction * load
+    friction = tyre.friction
+    if reference_load is not None and tyre.load_sensitivity:
+        reference = np.maximum(reference_load, 1e-9)
+        friction = tyre.friction * (1.0 - tyre.load_sensitivity * (load - reference) / reference)
+        friction = np.maximum(friction, MIN_FRICTION)
+
+    peak = friction * load
     scaled = tyre.stiffness * slip_angle
     shaped = scaled - tyre.curvature * (scaled - np.arctan(scaled))
     return -peak * np.sin(tyre.shape * np.arctan(shaped))

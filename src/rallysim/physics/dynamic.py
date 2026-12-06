@@ -129,8 +129,7 @@ class DynamicBicycle:
         weight = p.mass * GRAVITY
         static_front = weight * p.cg_to_rear / p.wheelbase
         static_rear = weight * p.cg_to_front / p.wheelbase
-        cg_height = 0.45  # [m] estimate; only the order of magnitude matters here
-        transfer = p.mass * accel_long * cg_height / p.wheelbase
+        transfer = p.mass * accel_long * p.cg_height / p.wheelbase
         load_front = np.maximum(static_front - transfer, 0.0)
         load_rear = np.maximum(static_rear + transfer, 0.0)
 
@@ -142,9 +141,11 @@ class DynamicBicycle:
 
         # Taking grip from the rear axle is what makes the handbrake rotate the
         # car, rather than merely slowing it.
+        # Reference loads are the static ones, so grip matches the configured
+        # friction at rest and only changes as weight transfers.
         rear_grip = 1.0 - HANDBRAKE_GRIP_LOSS * handbrake
-        force_front = lateral_force(slip_front, load_front, p.tyre_front)
-        force_rear = lateral_force(slip_rear, load_rear * rear_grip, p.tyre_rear)
+        force_front = lateral_force(slip_front, load_front, p.tyre_front, static_front)
+        force_rear = lateral_force(slip_rear, load_rear * rear_grip, p.tyre_rear, static_rear)
 
         # Friction circle: grip spent driving or braking is unavailable for
         # cornering. How much each axle spends depends on where the force goes

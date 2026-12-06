@@ -46,6 +46,17 @@ drive_split_front: 0.3         # estimate
 cg_to_front_m: 1.415           # estimate from a 42/58 distribution
 cg_to_rear_m: 1.025            # estimate, = wheelbase - cg_to_front
 
+# How high the mass sits and how far apart the wheels are. Together these set
+# how much weight shifts onto the outside wheels in a corner: a tall, narrow
+# car transfers more and runs out of grip sooner.
+cg_height_m: 0.45              # estimate, rally ride height
+track_width_m: 1.50            # approximate published figure, verify
+
+# Of the weight that shifts sideways in a corner, how much lands on the front
+# axle. This is the main balance knob: more front transfer overloads the front
+# tyres first and makes the car understeer, less lets the tail go.
+front_roll_fraction: 0.55      # estimate, slight understeer bias
+
 # How reluctant the car is to rotate about the vertical axis. Low values feel
 # twitchy and spin easily, high values feel reluctant to change direction.
 # m * cg_to_front * cg_to_rear is the usual first approximation.
@@ -61,6 +72,11 @@ yaw_inertia_kg_m2: 1520        # estimate, = 1050 * 1.415 * 1.025
 #               is. This is the drift knob: 0.5 loses about a third of peak
 #               force by 30 deg of slip (slidy but catchable), while values
 #               near 1.0 barely fall off and make slides impossible to hold.
+#   load_sensitivity - how much grip the tyre loses as it is pressed harder.
+#               Zero makes grip exactly proportional to load, which means
+#               shifting weight between two tyres costs nothing in total. 0.1
+#               costs an axle about a tenth of its grip at full lateral
+#               transfer, which is what makes a loaded-up car run wide.
 #
 # Front friction slightly below rear gives mild understeer, which is the safe
 # default: the nose washes out before the tail steps out. Lower the rear
@@ -77,8 +93,10 @@ tyres:
     shape: 1.9                 # estimate
     friction: 1.35             # estimate, tarmac; above rear to offset the load split
     curvature: 0.5             # estimate, tuned for catchable slides
+    load_sensitivity: 0.1      # estimate; grip lost as the tyre is pressed harder
   rear:
     stiffness: 10.0            # estimate
     shape: 1.9                 # estimate
     friction: 1.30             # estimate
     curvature: 0.5             # estimate
+    load_sensitivity: 0.1      # estimate

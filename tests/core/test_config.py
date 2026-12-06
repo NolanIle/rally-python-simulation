@@ -107,6 +107,52 @@ def test_tyre_missing_coefficient_is_reported(tmp_path):
         load_car(write(tmp_path, data))
 
 
+def test_chassis_geometry_round_trips():
+    car = load_car(CAR_FILE)
+    raw = car_data()
+    assert car.cg_height == raw["cg_height_m"]
+    assert car.track_width == raw["track_width_m"]
+    assert car.front_roll_fraction == raw["front_roll_fraction"]
+
+
+def test_roll_fraction_is_bounded(tmp_path):
+    for bad in (-0.1, 1.5):
+        data = car_data()
+        data["front_roll_fraction"] = bad
+        with pytest.raises(ConfigError, match="front_roll_fraction"):
+            load_car(write(tmp_path, data))
+
+
+def test_all_lateral_transfer_on_one_axle_is_allowed(tmp_path):
+    """0 and 1 are meaningful: every bit of transfer on the rear or front."""
+    for value in (0.0, 1.0):
+        data = car_data()
+        data["front_roll_fraction"] = value
+        assert load_car(write(tmp_path, data)).front_roll_fraction == value
+
+
+def test_every_model_name_loads(tmp_path):
+    for name in ("kinematic", "dynamic", "dynamic4"):
+        data = sim_data()
+        data["model"] = name
+        assert load_sim(write(tmp_path, data, "sim.yaml")).model == name
+
+
+def test_zero_load_sensitivity_is_allowed(tmp_path):
+    """0 is meaningful: grip stays exactly proportional to load."""
+    data = car_data()
+    data["tyres"]["front"]["load_sensitivity"] = 0.0
+    assert load_car(write(tmp_path, data)).tyre_front.load_sensitivity == 0.0
+
+
+def test_load_sensitivity_is_bounded(tmp_path):
+    for bad in (-0.1, 1.0, 2.0):
+        data = car_data()
+        data["tyres"]["front"]["load_sensitivity"] = bad
+        with pytest.raises(ConfigError, match="load_sensitivity"):
+            load_car(write(tmp_path, data))
+
+
 def test_tyre_curvature_is_bounded(tmp_path):
     """Past 1.0 the Magic Formula folds back and stops being a tyre."""
     data = car_data()
