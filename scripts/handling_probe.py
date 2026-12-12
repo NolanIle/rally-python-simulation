@@ -381,6 +381,35 @@ def probe_power_and_braking(model):
     print("  washes wide instead. Braking should move grip to the front axle.")
 
 
+def probe_wheel_loads(model):
+    section("10c. Wheel loads through a corner (four-wheel model only)")
+    p = model.params
+    weight = p.mass * 9.81
+    print(f"  car weight {weight:.0f} N; roll distribution {p.front_roll_fraction:.0%} front")
+    print("  Cornering presses the outside wheels down and lifts the inside ones.")
+    print("  Because a tyre pressed harder grips proportionally less, a car")
+    print("  leaning on two wheels has less grip than one sitting flat on four.")
+    print()
+    print("  steer    FL     FR     RL     RR     sum    lateral")
+    print("  " + "-" * 58)
+    for steer in (0.0, 0.25, 0.5, 0.75, 1.0):
+        target = 100.0 / 3.6
+        state = state_at_speed(model, 100.0)
+        for _ in range(int(round(6.0 / DT))):
+            error = target - state[0, SPEED]
+            inputs = _held(steer, float(np.clip(error * 0.5, 0.0, 1.0)), 0.0)
+            state = model.step(state, inputs, DT)
+        loads = model.wheel_loads(state)[0]
+        lateral = abs(state[0, YAW_RATE] * state[0, SPEED])
+        print(
+            f"  {steer:5.2f} {loads[0]:6.0f} {loads[1]:6.0f} {loads[2]:6.0f} {loads[3]:6.0f}"
+            f" {loads.sum():7.0f} {lateral / 9.81:9.2f} g"
+        )
+    print()
+    print("  The sum must stay at the car's weight: a lifted wheel hands its")
+    print("  load to the other side of the axle rather than losing it.")
+
+
 def probe_blend_band(model):
     section("11. Low-speed blend: the handover must not jump")
     print("  The dynamic model cannot compute slip angles near zero speed, so it")
@@ -485,6 +514,8 @@ def main(argv=None):
         probe_handbrake_turn(model)
         probe_throttle_off_oversteer(model)
         probe_power_and_braking(model)
+        if hasattr(model, "wheel_loads"):
+            probe_wheel_loads(model)
         probe_blend_band(model)
         spin_ok = probe_spin_sanity(model)
 

@@ -3,9 +3,17 @@
 A rally driving simulation sandbox. Vehicle physics in Python, real-time
 visualisation with pygame-ce.
 
-Status: early. The vehicle model is a kinematic bicycle model with grip limits —
-a placeholder until a proper dynamic model with tire forces exists. See
-[TODO.md](TODO.md).
+Status: early. The car is simulated with tyre slip angles and per-wheel load,
+so it slides, drifts and leans on its outside tyres; stages, pace notes and the
+autonomous driver are still to come. See [TODO.md](TODO.md).
+
+Three vehicle models are selectable in a sim config (see `config/sim/`):
+
+| `model:` | |
+| --- | --- |
+| `dynamic4` | four wheels, each with its own load. The default. |
+| `dynamic` | two axles; slides and drifts, but no side-to-side weight transfer |
+| `kinematic` | no tyres, no slip. Simple and always stable, but cannot drift. |
 
 ## Requirements
 
@@ -41,10 +49,11 @@ it.
 uv run rally sandbox
 ```
 
-Drive on a flat test road. Optionally pick a car config:
+Drive on a flat test road. Optionally pick a car, a simulation config, or both:
 
 ```bash
 uv run rally sandbox --car config/cars/lancia_delta_s4.yaml
+uv run rally sandbox --sim config/sim/kinematic.yaml    # compare the models
 ```
 
 **Keyboard**

@@ -8,11 +8,6 @@ remaining vehicle items make the car more realistic but block nothing.
 
 ## Vehicle model
 
-- [ ] **Four-wheel model with lateral load transfer**, so the inside wheels
-      unload and the car leans on its outside tyres. Keep the bicycle models
-      selectable alongside it (`model: dynamic4`). Needs a track width and a
-      real centre-of-gravity height as car parameters; `drive_split_front`
-      carries over, becoming per-wheel instead of per-axle.
 - [ ] Engine and gearbox: discrete gears, a torque curve instead of a flat power
       limit, and engine braking. Right now acceleration is one smooth curve, and
       engine braking is lumped into general resistance rather than acting through

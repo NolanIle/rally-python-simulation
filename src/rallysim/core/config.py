@@ -15,7 +15,7 @@ import yaml
 
 from rallysim.physics.tyre import TyreParams
 
-MODELS = ("kinematic", "dynamic")
+MODELS = ("kinematic", "dynamic", "dynamic4")
 
 
 class ConfigError(ValueError):
@@ -44,6 +44,9 @@ class CarParams:
     yaw_inertia: float  # [kg m^2], resistance to rotating about the vertical
     cg_to_front: float  # [m], centre of gravity to front axle
     cg_to_rear: float  # [m], centre of gravity to rear axle
+    cg_height: float  # [m], centre of gravity above the ground
+    track_width: float  # [m], distance between the left and right wheels
+    front_roll_fraction: float  # 0..1, share of lateral weight transfer on the front axle
     tyre_front: TyreParams
     tyre_rear: TyreParams
 
@@ -67,10 +70,13 @@ _CAR_KEYS = (
     "yaw_inertia_kg_m2",
     "cg_to_front_m",
     "cg_to_rear_m",
+    "cg_height_m",
+    "track_width_m",
+    "front_roll_fraction",
     "tyres",
 )
 
-_TYRE_KEYS = ("stiffness", "shape", "friction", "curvature")
+_TYRE_KEYS = ("stiffness", "shape", "friction", "curvature", "load_sensitivity")
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -104,6 +110,7 @@ def _load_tyre(data: dict[str, Any], axle: str, path: Path) -> TyreParams:
         shape=float(values["shape"]),
         friction=float(values["friction"]),
         curvature=float(values["curvature"]),
+        load_sensitivity=float(values["load_sensitivity"]),
     )
     for name, value in (
         ("stiffness", tyre.stiffness),
@@ -116,6 +123,10 @@ def _load_tyre(data: dict[str, Any], axle: str, path: Path) -> TyreParams:
     # force curve folds back on itself, which is not a tyre any more.
     if not 0.0 <= tyre.curvature <= 1.0:
         raise ConfigError(f"{path}: tyres.{axle}.curvature must be between 0 and 1")
+    # At 1 a tyre loaded to twice its reference would have no grip at all, and
+    # beyond that the coefficient goes negative.
+    if not 0.0 <= tyre.load_sensitivity < 1.0:
+        raise ConfigError(f"{path}: tyres.{axle}.load_sensitivity must be between 0 and 1")
     return tyre
 
 
@@ -144,6 +155,9 @@ def load_car(path: str | Path) -> CarParams:
         yaw_inertia=float(data["yaw_inertia_kg_m2"]),
         cg_to_front=float(data["cg_to_front_m"]),
         cg_to_rear=float(data["cg_to_rear_m"]),
+        cg_height=float(data["cg_height_m"]),
+        track_width=float(data["track_width_m"]),
+        front_roll_fraction=float(data["front_roll_fraction"]),
         tyre_front=_load_tyre(data, "front", path),
         tyre_rear=_load_tyre(data, "rear", path),
     )
@@ -162,6 +176,8 @@ def load_car(path: str | Path) -> CarParams:
         "yaw_inertia_kg_m2": params.yaw_inertia,
         "cg_to_front_m": params.cg_to_front,
         "cg_to_rear_m": params.cg_to_rear,
+        "cg_height_m": params.cg_height,
+        "track_width_m": params.track_width,
     }
     bad = [k for k, v in positive.items() if not v > 0]
     if bad:
@@ -171,6 +187,9 @@ def load_car(path: str | Path) -> CarParams:
     # Not in the `positive` check above: 0 is a valid value, meaning rear drive.
     if not 0.0 <= params.drive_split_front <= 1.0:
         raise ConfigError(f"{path}: drive_split_front must be between 0 and 1")
+    # Likewise 0 is valid: all the lateral weight transfer on the rear axle.
+    if not 0.0 <= params.front_roll_fraction <= 1.0:
+        raise ConfigError(f"{path}: front_roll_fraction must be between 0 and 1")
     # The two axle distances are the wheelbase split about the centre of
     # gravity, so they have to add up or the car is geometrically impossible.
     axle_sum = params.cg_to_front + params.cg_to_rear

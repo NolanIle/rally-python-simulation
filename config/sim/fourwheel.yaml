@@ -1,0 +1,14 @@
+# The four-wheel model, which tracks each wheel's load separately:
+#   rally sandbox --sim config/sim/fourwheel.yaml
+#
+# Cornering shifts weight onto the outside wheels, and because tyres grip
+# proportionally less the harder they are pressed, a car leaning on two wheels
+# has less grip than one sitting flat on four. How that shift divides between
+# the axles is set by front_roll_fraction in the car file, which is the main
+# understeer/oversteer balance knob.
+model: dynamic4
+
+physics_dt_s: 0.005
+
+blend_speed_low_m_s: 3.0
+blend_speed_high_m_s: 6.0

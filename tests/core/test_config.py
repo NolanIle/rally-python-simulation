@@ -2,12 +2,11 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rallysim.core.config import ConfigError, load_car, load_sim
+from rallysim.core.config import MODELS, ConfigError, load_car, load_sim
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 CAR_FILE = CONFIG / "cars" / "lancia_delta_s4.yaml"
 SIM_FILE = CONFIG / "sim" / "default.yaml"
-KINEMATIC_SIM = CONFIG / "sim" / "kinematic.yaml"
 
 
 def write(tmp_path, data, name="car.yaml"):
@@ -25,10 +24,14 @@ def sim_data():
 
 
 def test_shipped_configs_load():
-    car = load_car(CAR_FILE)
-    assert car.name == "Lancia Delta S4"
-    assert load_sim(SIM_FILE).model == "dynamic"
-    assert load_sim(KINEMATIC_SIM).model == "kinematic"
+    """Every config in the repo must load and name a model that exists.
+
+    Deliberately does not pin which model the default selects: that is a
+    choice, not a contract, and it has already changed once.
+    """
+    assert load_car(CAR_FILE).name == "Lancia Delta S4"
+    for path in sorted((CONFIG / "sim").glob("*.yaml")):
+        assert load_sim(path).model in MODELS, path
 
 
 def test_units_are_converted_to_si():
@@ -105,6 +108,52 @@ def test_tyre_missing_coefficient_is_reported(tmp_path):
     del data["tyres"]["front"]["curvature"]
     with pytest.raises(ConfigError, match="curvature"):
         load_car(write(tmp_path, data))
+
+
+def test_chassis_geometry_round_trips():
+    car = load_car(CAR_FILE)
+    raw = car_data()
+    assert car.cg_height == raw["cg_height_m"]
+    assert car.track_width == raw["track_width_m"]
+    assert car.front_roll_fraction == raw["front_roll_fraction"]
+
+
+def test_roll_fraction_is_bounded(tmp_path):
+    for bad in (-0.1, 1.5):
+        data = car_data()
+        data["front_roll_fraction"] = bad
+        with pytest.raises(ConfigError, match="front_roll_fraction"):
+            load_car(write(tmp_path, data))
+
+
+def test_all_lateral_transfer_on_one_axle_is_allowed(tmp_path):
+    """0 and 1 are meaningful: every bit of transfer on the rear or front."""
+    for value in (0.0, 1.0):
+        data = car_data()
+        data["front_roll_fraction"] = value
+        assert load_car(write(tmp_path, data)).front_roll_fraction == value
+
+
+def test_every_model_name_loads(tmp_path):
+    for name in ("kinematic", "dynamic", "dynamic4"):
+        data = sim_data()
+        data["model"] = name
+        assert load_sim(write(tmp_path, data, "sim.yaml")).model == name
+
+
+def test_zero_load_sensitivity_is_allowed(tmp_path):
+    """0 is meaningful: grip stays exactly proportional to load."""
+    data = car_data()
+    data["tyres"]["front"]["load_sensitivity"] = 0.0
+    assert load_car(write(tmp_path, data)).tyre_front.load_sensitivity == 0.0
+
+
+def test_load_sensitivity_is_bounded(tmp_path):
+    for bad in (-0.1, 1.0, 2.0):
+        data = car_data()
+        data["tyres"]["front"]["load_sensitivity"] = bad
+        with pytest.raises(ConfigError, match="load_sensitivity"):
+            load_car(write(tmp_path, data))
 
 
 def test_tyre_curvature_is_bounded(tmp_path):
