@@ -2,12 +2,11 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rallysim.core.config import ConfigError, load_car, load_sim
+from rallysim.core.config import MODELS, ConfigError, load_car, load_sim
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 CAR_FILE = CONFIG / "cars" / "lancia_delta_s4.yaml"
 SIM_FILE = CONFIG / "sim" / "default.yaml"
-KINEMATIC_SIM = CONFIG / "sim" / "kinematic.yaml"
 
 
 def write(tmp_path, data, name="car.yaml"):
@@ -25,10 +24,14 @@ def sim_data():
 
 
 def test_shipped_configs_load():
-    car = load_car(CAR_FILE)
-    assert car.name == "Lancia Delta S4"
-    assert load_sim(SIM_FILE).model == "dynamic"
-    assert load_sim(KINEMATIC_SIM).model == "kinematic"
+    """Every config in the repo must load and name a model that exists.
+
+    Deliberately does not pin which model the default selects: that is a
+    choice, not a contract, and it has already changed once.
+    """
+    assert load_car(CAR_FILE).name == "Lancia Delta S4"
+    for path in sorted((CONFIG / "sim").glob("*.yaml")):
+        assert load_sim(path).model in MODELS, path
 
 
 def test_units_are_converted_to_si():

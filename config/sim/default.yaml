@@ -1,14 +1,16 @@
 # How to simulate, as opposed to what car to simulate.
 
-# "dynamic"   - tyre slip angles and force curves. The car can slide, rotate
-#               faster than its path curves, and be caught on the throttle.
+# "dynamic4"  - each wheel carries its own load, so cornering leans the car
+#               onto its outside tyres and costs it grip.
+# "dynamic"   - two axles, no side-to-side weight transfer. Still slides and
+#               drifts; simply does not know which way the car is leaning.
 # "kinematic" - no tyres, no slip: the car always travels exactly where it
 #               points. Simpler and always stable, but cannot drift.
-model: dynamic
+model: dynamic4
 
 physics_dt_s: 0.005            # 200 Hz, fixed step and independent of frame rate
 
-# The dynamic model gets slip angles by dividing by speed, so it is meaningless
+# Both dynamic models get slip angles by dividing by speed, so they are meaningless
 # at walking pace: at 0.1 m/s it computes 83 deg of slip and thinks the tyres
 # are saturated. Below blend_speed_low it behaves kinematically instead, and
 # blends across to full dynamics by blend_speed_high. The band is deliberately
