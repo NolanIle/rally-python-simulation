@@ -1,0 +1,45 @@
+# What the road can be made of. Each surface scales the car's own tyres, so a
+# car keeps one set of tyre coefficients and the road says how much of that
+# grip is actually there.
+#
+#   grip_scale        - peak force, relative to the car's nominal surface. The
+#                       car file is tuned for dry tarmac, so tarmac is 1.0.
+#   stiffness_scale   - how fast grip builds with slip. Lower moves the force
+#                       peak to a larger slip angle, which is why loose
+#                       surfaces feel floaty instead of just slow: tarmac peaks
+#                       around 7 deg of slip, ice around 16.
+#   rolling_resistance_m_s2 - absolute, not a scale. Loose surfaces drag.
+#
+# Every value is an estimate. Corner radii quoted below are for this car at
+# 100 km/h, to give a sense of scale.
+
+surfaces:
+  tarmac:
+    grip_scale: 1.00             # the car is tuned for this; ~57 m radius
+    stiffness_scale: 1.00
+    rolling_resistance_m_s2: 0.15
+
+  wet_tarmac:
+    grip_scale: 0.74             # ~76 m radius
+    stiffness_scale: 0.90
+    rolling_resistance_m_s2: 0.18
+
+  gravel:
+    grip_scale: 0.63             # ~90 m radius
+    stiffness_scale: 0.70        # noticeably floatier; peaks near 10 deg slip
+    rolling_resistance_m_s2: 0.30
+
+  loose_gravel:
+    grip_scale: 0.52             # deep or freshly swept; ~109 m radius
+    stiffness_scale: 0.60
+    rolling_resistance_m_s2: 0.40
+
+  snow:
+    grip_scale: 0.33             # ~170 m radius; peaks near 13 deg slip
+    stiffness_scale: 0.55
+    rolling_resistance_m_s2: 0.35
+
+  ice:
+    grip_scale: 0.15             # ~382 m radius; peaks near 16 deg slip
+    stiffness_scale: 0.45
+    rolling_resistance_m_s2: 0.12
