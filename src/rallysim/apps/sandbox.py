@@ -1,4 +1,4 @@
-"""Driving sandbox: drive the car yourself on a hand-made test road.
+"""Driving sandbox: drive the car yourself on a generated stage.
 
 Controls: gamepad (left stick, triggers) or arrows / WASD.
 R resets, mouse wheel zooms, Esc quits.
@@ -32,16 +32,19 @@ from rallysim.viz.camera import Camera
 from rallysim.viz.input import InputHandler
 from rallysim.viz.renderer import Renderer
 from rallysim.viz.telemetry import TelemetryPanel
-from rallysim.world.test_road import make_test_road, road_edges
+from rallysim.world.stage import edges, generate
+from rallysim.world.surface import load_surfaces
 
 # src/rallysim/apps/sandbox.py -> repository root is three levels up
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CAR = ROOT / "config" / "cars" / "lancia_delta_s4.yaml"
 DEFAULT_SIM = ROOT / "config" / "sim" / "default.yaml"
+DEFAULT_SURFACES = ROOT / "config" / "surfaces" / "default.yaml"
 
 MAX_STEPS_PER_FRAME = 20  # avoid a spiral of death if a frame is very slow
 SCREEN_SIZE = (1280, 800)
 ROAD_WIDTH = 7.0  # [m]
+DEFAULT_SEED = 1  # which stage to drive; any integer is a different one
 
 
 def initial_state(model: VehicleModel, centreline: np.ndarray) -> np.ndarray:
@@ -52,13 +55,20 @@ def initial_state(model: VehicleModel, centreline: np.ndarray) -> np.ndarray:
     return state
 
 
-def run(car: Path | None = None, sim: Path | None = None) -> None:
+def run(car: Path | None = None, sim: Path | None = None, seed: int | None = None) -> None:
     params = load_car(car or DEFAULT_CAR)
     sim_params = load_sim(sim or DEFAULT_SIM)
     model = build_model(sim_params, params)
     physics_dt = sim_params.physics_dt
-    centreline = make_test_road()
-    left, right = road_edges(centreline, ROAD_WIDTH)
+
+    surfaces = load_surfaces(DEFAULT_SURFACES)
+    stage = generate(
+        seed if seed is not None else DEFAULT_SEED,
+        width=ROAD_WIDTH,
+        surfaces=(surfaces["tarmac"], surfaces["gravel"]),
+    )
+    centreline = stage.centreline
+    left, right = edges(stage)
 
     pygame.init()
     screen = pygame.display.set_mode(SCREEN_SIZE)
@@ -73,6 +83,9 @@ def run(car: Path | None = None, sim: Path | None = None) -> None:
     camera.snap(state[0, X], state[0, Y])
     accumulator = 0.0
     sim_time = 0.0
+    # Where on the stage the car is. Kept between steps so the lookup can
+    # search around last step's answer instead of the whole centreline.
+    road_index = 0
     running = True
 
     while running:
@@ -89,6 +102,7 @@ def run(car: Path | None = None, sim: Path | None = None) -> None:
                     state = initial_state(model, centreline)
                     camera.snap(state[0, X], state[0, Y])
                     sim_time = 0.0
+                    road_index = 0
             elif event.type == pygame.MOUSEWHEEL:
                 camera.zoom(1.1**event.y)
 
@@ -101,7 +115,8 @@ def run(car: Path | None = None, sim: Path | None = None) -> None:
         accumulator += min(frame_dt, 0.25)
         steps = 0
         while accumulator >= physics_dt and steps < MAX_STEPS_PER_FRAME:
-            state = model.step(state, inputs, physics_dt)
+            road_index = stage.nearest_index(state[0, X], state[0, Y], road_index)
+            state = model.step(state, inputs, physics_dt, stage.terrain_at(road_index))
             accumulator -= physics_dt
             sim_time += physics_dt
             steps += 1
@@ -130,7 +145,16 @@ def run(car: Path | None = None, sim: Path | None = None) -> None:
                     ("yaw rate", f"{math.degrees(state[0, YAW_RATE]):6.1f} deg/s"),
                 ]
             )
-        lines.extend([("time", f"{sim_time:6.1f} s"), ("fps", f"{clock.get_fps():6.1f}")])
+        terrain = stage.terrain_at(road_index)
+        lines.extend(
+            [
+                ("surface", terrain.surface.name),
+                ("gradient", f"{100 * math.tan(terrain.slope):6.1f} %"),
+                ("distance", f"{road_index:6d} / {int(stage.length)} m"),
+                ("time", f"{sim_time:6.1f} s"),
+                ("fps", f"{clock.get_fps():6.1f}"),
+            ]
+        )
         telemetry.draw(screen, lines)
         pygame.display.flip()
 

@@ -12,6 +12,7 @@ def main(argv: list[str] | None = None) -> None:
     sandbox = sub.add_parser("sandbox", help="drive the car yourself on a test road")
     sandbox.add_argument("--car", type=Path, default=None, help="car config file")
     sandbox.add_argument("--sim", type=Path, default=None, help="simulation settings file")
+    sandbox.add_argument("--seed", type=int, default=None, help="which stage to generate")
 
     sub.add_parser("gamepad-test", help="show gamepad axis values")
 
@@ -24,7 +25,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "sandbox":
         from rallysim.apps.sandbox import run
 
-        run(car=args.car, sim=args.sim)
+        run(car=args.car, sim=args.sim, seed=args.seed)
     elif args.command == "gamepad-test":
         from rallysim.apps.gamepad_test import run
 
