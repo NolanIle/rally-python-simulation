@@ -4,7 +4,8 @@ A rally driving simulation sandbox. Vehicle physics in Python, real-time
 visualisation with pygame-ce.
 
 Status: early. The car is simulated with tyre slip angles and per-wheel load,
-so it slides, drifts and leans on its outside tyres; stages, pace notes and the
+so it slides, drifts and leans on its outside tyres, and it drives on
+generated stages with hills and changing surfaces. Pace notes and the
 autonomous driver are still to come. See [TODO.md](TODO.md).
 
 Three vehicle models are selectable in a sim config (see `config/sim/`):
@@ -49,12 +50,44 @@ it.
 uv run rally sandbox
 ```
 
-Drive on a flat test road. Optionally pick a car, a simulation config, or both:
+Drives a generated stage: corners, hills and changing surfaces. Pick a car, a
+simulation config, a stage, or any combination:
 
 ```bash
 uv run rally sandbox --car config/cars/lancia_delta_s4.yaml
-uv run rally sandbox --sim config/sim/kinematic.yaml    # compare the models
+uv run rally sandbox --sim config/sim/kinematic.yaml      # compare the models
+uv run rally sandbox --stage config/stages/snow.yaml      # somewhere colder
+uv run rally sandbox --seed 42                            # a road you have not seen
 ```
+
+### Stages
+
+Stages are generated, not drawn. **The same seed always gives the same stage**,
+so a run can be repeated exactly and two runs compared; `--seed N` picks a
+different one without touching the stage file. A stage has sections — fast,
+flowing, technical — rather than an even mush of corners, so it has a shape you
+can learn.
+
+Three are shipped: `default.yaml` (tarmac and gravel, dry), `gravel_wet.yaml`
+and `snow.yaml`. Copy one to make your own.
+
+### Configuration
+
+Four directories, each answering a different question:
+
+| | question | selected with |
+| --- | --- | --- |
+| `config/cars/` | what are you driving? | `--car` |
+| `config/sim/` | how is it simulated? | `--sim` |
+| `config/stages/` | what road, how long, how wet? | `--stage` |
+| `config/surfaces/` | how do tarmac, gravel, snow and ice behave? | named by a stage |
+
+They are deliberately independent: the same stage under any vehicle model, the
+same model on any stage.
+
+Surfaces respond to water individually rather than through one global factor —
+a stage's `wetness` makes tarmac slippery from the first drop, while gravel
+packs and briefly grips *better* before it floods.
 
 **Keyboard**
 
@@ -113,8 +146,11 @@ src/rallysim/
   core/           config loading, vehicle state
   physics/        vehicle models
   viz/            rendering, camera, input, telemetry overlay
-  world/          test track
+  world/          stage generation, surfaces, stage config
 config/cars/      vehicle parameter files
+config/sim/       which model, timestep
+config/stages/    what road to drive on
+config/surfaces/  how each surface grips, wet and dry
 config/launch/    launch files
 tests/            pytest suite
 ```

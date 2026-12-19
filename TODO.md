@@ -21,17 +21,14 @@ remaining vehicle items make the car more realistic but block nothing.
 
 ## World and stages
 
-- [ ] **Stage generator.** Random but repeatable from a seed: corners of varying
-      severity, straights, and the junctions between them. The current road is a
-      hand-written list of segments in `world/test_road.py`.
-- [ ] Elevation: climbs, descents, crests. Needs at least a vertical load term in
-      the vehicle model to matter, so it pairs with suspension.
-- [ ] Road surface types (tarmac, gravel, snow, mud) as named tyre parameter
-      sets, varying along a stage. The tyre block is already per-axle, so this is
-      mostly configuration plus a lookup by position.
-- [ ] Surface condition and weather: wet, dry, ice. Scales tyre friction and
-      changes how quickly grip returns.
-- [ ] Road width and camber, including off-camber corners
+- [ ] Weather that changes during a run, so a stage dries out or worsens as it
+      is driven. `wetness` in a stage file is the hook: it is one number for the
+      whole stage today, and would become a per-point array.
+- [ ] Road camber, including off-camber corners. Width already varies per
+      stage; camber needs a lateral gravity term in the models.
+- [ ] Jumps. Crests already lighten the car and can lift every wheel, but it
+      never leaves the ground: that needs a vertical state and a landing model,
+      and pairs with suspension.
 - [ ] Obstacles: rocks, potholes, ruts, and the cut-line temptation
 - [ ] Road edges and what lies beyond them (grass, gravel trap, ditch, trees)
 - [ ] Stage validation: a generated stage must be drivable, not a hairpin the car
