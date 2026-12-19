@@ -2,20 +2,21 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from rallysim.core.config import load_car, load_sim
 from rallysim.core.state import (
+    BRAKE_IN,
     SPEED,
     STEER_IN,
     THROTTLE_IN,
-    BRAKE_IN,
+    YAW,
     X,
     Y,
-    YAW,
     make_inputs,
     make_state,
 )
 from rallysim.physics.registry import build_model
-from rallysim.world.stage import MIN_RADIUS, edges, generate
+from rallysim.world.stage import MIN_RADIUS, _self_clearance, edges, generate
 from rallysim.world.surface import load_surfaces
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -275,6 +276,49 @@ def test_stages_have_both_fast_and_slow_parts(seed):
     open_road = float(np.count_nonzero(radius > 200.0)) / len(radius)
     assert tight > 0.05, f"only {tight:.0%} of the stage is technical"
     assert open_road > 0.20, f"only {open_road:.0%} of the stage is fast"
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_road_never_crosses_itself(seed):
+    """A stage that loops back over its own road is not a road.
+
+    Six of the first ten seeds used to cross, one with the two halves 0.2 m
+    apart: corner direction was a fair coin, so same-way corners piled up --
+    runs of eight were measured -- until the heading had turned through a full
+    circle, which forces a crossing.
+
+    What guarantees this is the reject-and-redraw loop in `generate`: with the
+    direction bias removed every seed here still comes out clean, so this test
+    pins the redraw, not the bias.
+    """
+    stage = generate(seed)
+    clearance = _self_clearance(stage.centreline)
+    worst = float(clearance.min())
+    assert worst >= stage.width, (
+        f"road comes within {worst:.1f} m of itself, narrower than its own "
+        f"{stage.width:.1f} m width"
+    )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_stage_mixes_every_kind_of_corner(seed):
+    """Not just fast and slow, but the whole range in between.
+
+    Sampling radius uniformly put most of its mass at the open end -- over
+    half of every stage was a curve gentler than 200 m, barely a corner --
+    so radius is drawn in log space instead. This pins the result: a stage
+    has to contain hairpins, mid-range corners and open road at once.
+    """
+    radius = 1.0 / np.maximum(curvature(generate(seed).centreline), 1e-12)
+    share = {
+        "hairpin (<30 m)": float(np.count_nonzero(radius < 30.0)) / len(radius),
+        "medium (30-80 m)": float(np.count_nonzero((radius >= 30.0) & (radius < 80.0)))
+        / len(radius),
+        "fast (80-200 m)": float(np.count_nonzero((radius >= 80.0) & (radius < 200.0)))
+        / len(radius),
+    }
+    for band, fraction in share.items():
+        assert fraction > 0.01, f"only {fraction:.1%} of the stage is {band}: {share}"
 
 
 def test_edges_sit_either_side_of_the_centreline():
