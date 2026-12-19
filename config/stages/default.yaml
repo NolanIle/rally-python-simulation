@@ -1,0 +1,23 @@
+# What road to drive on. Separate from config/sim/, which says how to
+# simulate it, and config/cars/, which says what to drive.
+#
+#   seed       - which stage. The same seed always gives the same road, so
+#                runs can be compared; --seed on the command line overrides
+#                this when you just want a different one.
+#   length_m   - how long. Accurate within a few percent from 500 m up.
+#   width_m    - road width; leaving it is what counts as going off.
+#   surfaces   - which surfaces appear, by name, from the surface file. They
+#                are laid down in runs of a few hundred metres, not mixed.
+#   wetness    - 0 dry, 1 soaked. Each surface responds differently: tarmac
+#                is slippery from the first drop, gravel packs and briefly
+#                grips better before it floods.
+#   elevation_amplitude_m - how hilly, as the height either side of flat.
+
+seed: 1
+length_m: 2500
+width_m: 7.0
+
+surfaces: [tarmac, gravel]
+wetness: 0.0
+
+elevation_amplitude_m: 18
