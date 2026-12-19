@@ -1,10 +1,12 @@
+import itertools
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
+
 from rallysim.core.config import ConfigError, load_car
-from rallysim.physics.terrain import NOMINAL, Surface, on_surface
+from rallysim.physics.terrain import NOMINAL, Surface, in_the_wet, on_surface
 from rallysim.physics.tyre import lateral_force, peak_slip_angle
 from rallysim.world.surface import load_surfaces
 
@@ -61,12 +63,87 @@ def test_lower_stiffness_moves_the_grip_peak_later(tyre):
 def test_shipped_surfaces_are_ordered_by_grip():
     """Sanity on the shipped values: ice must not out-grip tarmac."""
     s = load_surfaces(SURFACE_FILE)
-    order = ["tarmac", "wet_tarmac", "gravel", "loose_gravel", "snow", "ice"]
+    order = ["tarmac", "gravel", "loose_gravel", "snow", "ice"]
     grips = [s[name].grip_scale for name in order]
     assert grips == sorted(grips, reverse=True)
     # Looser surfaces also build grip more slowly.
     stiffnesses = [s[name].stiffness_scale for name in order]
     assert stiffnesses == sorted(stiffnesses, reverse=True)
+
+
+def test_a_dry_surface_is_returned_unchanged():
+    """Zero wetness must be exactly a no-op, so every dry code path and every
+    existing test keeps the behaviour it had before water existed."""
+    s = load_surfaces(SURFACE_FILE)["gravel"]
+    assert in_the_wet(s, 0.0) is s
+    assert in_the_wet(s, -1.0) is s
+
+
+def test_tarmac_only_loses_grip_as_it_gets_wetter():
+    s = load_surfaces(SURFACE_FILE)["tarmac"]
+    grips = [in_the_wet(s, w).grip_scale for w in (0.0, 0.25, 0.5, 0.75, 1.0)]
+    assert grips == sorted(grips, reverse=True)
+    assert grips[-1] < grips[0]
+
+
+def test_gravel_packs_before_it_floods():
+    """The reason wetness is per-surface rather than one global multiplier.
+
+    A shower packs a loose surface and briefly adds grip; a downpour washes it
+    out. No single number applied to every surface can say both.
+    """
+    s = load_surfaces(SURFACE_FILE)["gravel"]
+    dry = in_the_wet(s, 0.0).grip_scale
+    damp = in_the_wet(s, 0.4).grip_scale
+    soaked = in_the_wet(s, 1.0).grip_scale
+    assert damp > dry
+    assert soaked < dry
+
+
+def test_water_adds_drag():
+    s = load_surfaces(SURFACE_FILE)["gravel"]
+    assert in_the_wet(s, 1.0).rolling_resistance > s.rolling_resistance
+
+
+def test_wetness_is_continuous_and_clamped():
+    s = load_surfaces(SURFACE_FILE)["tarmac"]
+    grips = [in_the_wet(s, w / 100.0).grip_scale for w in range(101)]
+    assert max(abs(b - a) for a, b in itertools.pairwise(grips)) < 0.02
+    # Past soaked it cannot get any worse.
+    assert in_the_wet(s, 2.0).grip_scale == pytest.approx(in_the_wet(s, 1.0).grip_scale)
+
+
+def test_a_wet_surface_is_hashable_and_distinct():
+    """The models cache tyre parameters keyed on the Surface object.
+
+    If a wet surface hashed the same as its dry form, that cache would hand a
+    wet stage dry tyres -- silently, with the physics looking fine.
+    """
+    dry = load_surfaces(SURFACE_FILE)["gravel"]
+    wet = in_the_wet(dry, 0.6)
+    soaked = in_the_wet(dry, 1.0)
+    assert len({dry, wet, soaked}) == 3
+    assert "wet" in wet.name
+
+
+def test_surfaces_without_a_wet_curve_ignore_water(tmp_path):
+    """wet_grip is optional, so a surface file that predates it still works."""
+    data = surface_data()
+    del data["surfaces"]["gravel"]["wet_grip"]
+    s = load_surfaces(write(tmp_path, data))["gravel"]
+    assert in_the_wet(s, 1.0).grip_scale == pytest.approx(s.grip_scale)
+
+
+def test_a_malformed_wet_curve_is_rejected(tmp_path):
+    data = surface_data()
+    data["surfaces"]["gravel"]["wet_grip"] = [1.0, 0.8]
+    with pytest.raises(ConfigError, match="wet_grip"):
+        load_surfaces(write(tmp_path, data))
+
+    data = surface_data()
+    data["surfaces"]["gravel"]["wet_grip"] = [1.0, 0.0, 0.5]
+    with pytest.raises(ConfigError, match="wet_grip"):
+        load_surfaces(write(tmp_path, data))
 
 
 def test_missing_file_is_reported(tmp_path):

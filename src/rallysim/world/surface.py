@@ -33,12 +33,24 @@ def load_surfaces(path: str | Path) -> dict[str, Surface]:
         if missing:
             raise ConfigError(f"{path}: surfaces.{name} missing keys {missing}")
 
+        # Optional: a surface that says nothing about water is simply
+        # unaffected by it, which keeps third-party surface files working.
+        wet = values.get("wet_grip", (1.0, 1.0, 1.0))
+        if len(wet) != 3:
+            raise ConfigError(
+                f"{path}: surfaces.{name}.wet_grip needs three values "
+                f"(dry, wet, soaked), got {len(wet)}"
+            )
+
         surface = Surface(
             name=str(name),
             grip_scale=float(values["grip_scale"]),
             stiffness_scale=float(values["stiffness_scale"]),
             rolling_resistance=float(values["rolling_resistance_m_s2"]),
+            wet_grip=tuple(float(v) for v in wet),
         )
+        if any(v <= 0.0 for v in surface.wet_grip):
+            raise ConfigError(f"{path}: surfaces.{name}.wet_grip values must be positive")
         for key, value in (
             ("grip_scale", surface.grip_scale),
             ("stiffness_scale", surface.stiffness_scale),
