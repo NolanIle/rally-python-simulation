@@ -48,10 +48,14 @@ from rallysim.core.state import (
     make_state,
 )
 from rallysim.physics.registry import build_model
+from rallysim.physics.terrain import Terrain, in_the_wet, on_surface
+from rallysim.physics.tyre import peak_slip_angle
+from rallysim.world.surface import load_surfaces
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CAR = REPO_ROOT / "config" / "cars" / "lancia_delta_s4.yaml"
 DEFAULT_SIM = REPO_ROOT / "config" / "sim" / "default.yaml"
+DEFAULT_SURFACES = REPO_ROOT / "config" / "surfaces" / "default.yaml"
 DT = 1.0 / 200.0
 
 SPEEDS_KMH = (30.0, 60.0, 100.0, 140.0)
@@ -454,12 +458,58 @@ def probe_spin_sanity(model):
     return ok
 
 
+def probe_surfaces(model, surfaces, wetness):
+    """How much the road itself changes the car."""
+    section("13. Surfaces: what the road is made of, and how wet it is")
+    print(f"  wetness {wetness:.2f}  (0 dry, 1 soaked)")
+    print()
+    print("  Cornering is measured at 80 km/h; a surface the car cannot hold")
+    print("  at that speed shows as a spin rather than a number.")
+    print()
+    print("  surface               grip  lateral   at 80 km/h   peak slip")
+    print("  " + "-" * 64)
+    for name in ("tarmac", "gravel", "loose_gravel", "snow", "ice"):
+        if name not in surfaces:
+            continue
+        surface = in_the_wet(surfaces[name], wetness)
+        tyre = on_surface(model.params.tyre_front, surface)
+        terrain = Terrain(surface=surface)
+
+        best = 0.0
+        for steer in np.linspace(0.1, 1.0, 10):
+            target = 80.0 / 3.6
+            state = state_at_speed(model, 80.0)
+            for _ in range(int(round(5.0 / DT))):
+                error = target - state[0, SPEED]
+                inputs = _held(steer, float(np.clip(error * 0.5, 0.0, 1.0)), 0.0)
+                state = model.step(state, inputs, DT, terrain)
+            if abs(np.degrees(body_slip(state[0]))) < 20.0 and model.state_size > YAW_RATE:
+                best = max(best, abs(state[0, YAW_RATE] * state[0, SPEED]))
+        if best > 1e-6:
+            corner = f"{(80.0 / 3.6) ** 2 / best:8.0f} m"
+            lateral = f"{best / 9.81:6.2f} g"
+        else:
+            # Every steering input spun the car: it cannot hold 80 km/h here
+            # at all, which is the honest answer rather than an infinite radius.
+            corner, lateral = "  spins ", "     - "
+        print(
+            f"  {surface.name:<20s} {surface.grip_scale:5.2f} {lateral}"
+            f"   {corner}   {np.degrees(peak_slip_angle(tyre)):8.1f} deg"
+        )
+    print()
+    print("  Lower stiffness on a loose surface moves the grip peak to a bigger")
+    print("  slip angle, which is why gravel feels floaty rather than just slow.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--car", type=Path, default=DEFAULT_CAR, help="car config file")
     parser.add_argument("--sim", type=Path, default=DEFAULT_SIM, help="simulation settings file")
     parser.add_argument(
         "--model", choices=MODELS, default=None, help="override the model in the sim file"
+    )
+    parser.add_argument(
+        "--wetness", type=float, default=0.0, help="how wet the road is, 0 dry to 1 soaked"
     )
     args = parser.parse_args(argv)
 
@@ -514,6 +564,7 @@ def main(argv=None):
         probe_handbrake_turn(model)
         probe_throttle_off_oversteer(model)
         probe_power_and_braking(model)
+        probe_surfaces(model, load_surfaces(DEFAULT_SURFACES), args.wetness)
         if hasattr(model, "wheel_loads"):
             probe_wheel_loads(model)
         probe_blend_band(model)

@@ -19,10 +19,10 @@ from rallysim.core.state import (
     SPEED,
     STEER,
     THROTTLE_IN,
-    X,
-    Y,
     YAW,
     YAW_RATE,
+    X,
+    Y,
     body_slip,
     make_state,
 )
@@ -33,18 +33,17 @@ from rallysim.viz.input import InputHandler
 from rallysim.viz.renderer import Renderer
 from rallysim.viz.telemetry import TelemetryPanel
 from rallysim.world.stage import edges, generate
-from rallysim.world.surface import load_surfaces
+from rallysim.world.stage_config import load_stage
 
 # src/rallysim/apps/sandbox.py -> repository root is three levels up
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CAR = ROOT / "config" / "cars" / "lancia_delta_s4.yaml"
 DEFAULT_SIM = ROOT / "config" / "sim" / "default.yaml"
 DEFAULT_SURFACES = ROOT / "config" / "surfaces" / "default.yaml"
+DEFAULT_STAGE = ROOT / "config" / "stages" / "default.yaml"
 
 MAX_STEPS_PER_FRAME = 20  # avoid a spiral of death if a frame is very slow
 SCREEN_SIZE = (1280, 800)
-ROAD_WIDTH = 7.0  # [m]
-DEFAULT_SEED = 1  # which stage to drive; any integer is a different one
 
 
 def initial_state(model: VehicleModel, centreline: np.ndarray) -> np.ndarray:
@@ -55,17 +54,26 @@ def initial_state(model: VehicleModel, centreline: np.ndarray) -> np.ndarray:
     return state
 
 
-def run(car: Path | None = None, sim: Path | None = None, seed: int | None = None) -> None:
+def run(
+    car: Path | None = None,
+    sim: Path | None = None,
+    stage_file: Path | None = None,
+    seed: int | None = None,
+) -> None:
     params = load_car(car or DEFAULT_CAR)
     sim_params = load_sim(sim or DEFAULT_SIM)
     model = build_model(sim_params, params)
     physics_dt = sim_params.physics_dt
 
-    surfaces = load_surfaces(DEFAULT_SURFACES)
+    # --seed overrides the file: the common case is the same conditions on a
+    # road you have not seen.
+    settings = load_stage(stage_file or DEFAULT_STAGE, DEFAULT_SURFACES)
     stage = generate(
-        seed if seed is not None else DEFAULT_SEED,
-        width=ROAD_WIDTH,
-        surfaces=(surfaces["tarmac"], surfaces["gravel"]),
+        seed if seed is not None else settings.seed,
+        length=settings.length,
+        width=settings.width,
+        surfaces=settings.surfaces,
+        elevation_amplitude=settings.elevation_amplitude,
     )
     centreline = stage.centreline
     left, right = edges(stage)
@@ -149,6 +157,7 @@ def run(car: Path | None = None, sim: Path | None = None, seed: int | None = Non
         lines.extend(
             [
                 ("surface", terrain.surface.name),
+                ("wetness", f"{settings.wetness:6.2f}"),
                 ("gradient", f"{100 * math.tan(terrain.slope):6.1f} %"),
                 ("distance", f"{road_index:6d} / {int(stage.length)} m"),
                 ("time", f"{sim_time:6.1f} s"),
