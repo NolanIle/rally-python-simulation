@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from rallysim.core.config import ConfigError, load_car
-from rallysim.physics.terrain import NOMINAL, Surface, in_the_wet, on_surface
+from rallysim.physics.terrain import NOMINAL, Surface, blended, in_the_wet, on_surface
 from rallysim.physics.tyre import lateral_force, peak_slip_angle
 from rallysim.world.surface import load_surfaces
 
@@ -124,6 +124,72 @@ def test_a_wet_surface_is_hashable_and_distinct():
     soaked = in_the_wet(dry, 1.0)
     assert len({dry, wet, soaked}) == 3
     assert "wet" in wet.name
+
+
+def test_shipped_surfaces_have_distinct_colours():
+    """Colour is the only cue a top-down view gives that the road changed, so
+    two surfaces that look alike are two surfaces you cannot tell apart."""
+    s = load_surfaces(SURFACE_FILE)
+    colours = [s[n].colour for n in ("tarmac", "gravel", "loose_gravel", "snow", "ice")]
+    assert len(set(colours)) == len(colours)
+    for a, b in itertools.combinations(colours, 2):
+        assert sum(abs(x - y) for x, y in zip(a, b)) > 30, f"{a} and {b} look the same"
+
+
+def test_wet_ground_looks_darker():
+    s = load_surfaces(SURFACE_FILE)["gravel"]
+    dry = sum(s.colour)
+    assert sum(in_the_wet(s, 0.5).colour) < dry
+    assert sum(in_the_wet(s, 1.0).colour) < sum(in_the_wet(s, 0.5).colour)
+
+
+def test_a_blend_looks_like_both_surfaces():
+    """So a join is drawn as a gradient rather than a hard edge.
+
+    Checked as strictly between the two, not merely within range: returning
+    one end unchanged satisfies "within range" and draws a hard edge, which
+    is the bug this is here to catch.
+    """
+    s = load_surfaces(SURFACE_FILE)
+    first, second = s["tarmac"], s["gravel"]
+    half = blended(first, second, 0.5).colour
+    for channel, (a, b) in enumerate(zip(first.colour, second.colour)):
+        if a == b:
+            continue
+        assert min(a, b) < half[channel] < max(a, b), (
+            f"channel {channel}: {half[channel]} is not between {a} and {b}"
+        )
+    # And the steps march in one direction rather than jumping at the end.
+    shades = [blended(first, second, f / 4).colour[0] for f in range(5)]
+    assert shades == sorted(shades) or shades == sorted(shades, reverse=True)
+    assert len(set(shades)) == len(shades)
+
+
+def test_colour_stays_drawable():
+    """Whatever the maths does, the result has to be a usable RGB triple."""
+    s = load_surfaces(SURFACE_FILE)["snow"]
+    for wetness in (0.0, 0.5, 1.0):
+        colour = in_the_wet(s, wetness).colour
+        assert len(colour) == 3
+        assert all(isinstance(c, int) and 0 <= c <= 255 for c in colour)
+
+
+def test_a_surface_without_a_colour_still_loads(tmp_path):
+    data = surface_data()
+    del data["surfaces"]["gravel"]["colour"]
+    assert load_surfaces(write(tmp_path, data))["gravel"].colour == (120, 120, 120)
+
+
+def test_a_malformed_colour_is_rejected(tmp_path):
+    data = surface_data()
+    data["surfaces"]["gravel"]["colour"] = [10, 20]
+    with pytest.raises(ConfigError, match="colour"):
+        load_surfaces(write(tmp_path, data))
+
+    data = surface_data()
+    data["surfaces"]["gravel"]["colour"] = [10, 20, 300]
+    with pytest.raises(ConfigError, match="colour"):
+        load_surfaces(write(tmp_path, data))
 
 
 def test_surfaces_without_a_wet_curve_ignore_water(tmp_path):

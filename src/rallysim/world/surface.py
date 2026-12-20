@@ -42,12 +42,23 @@ def load_surfaces(path: str | Path) -> dict[str, Surface]:
                 f"(dry, wet, soaked), got {len(wet)}"
             )
 
+        # Optional, like wet_grip: a surface file that says nothing about
+        # colour still loads, and gets a neutral grey.
+        colour = values.get("colour", (120, 120, 120))
+        if len(colour) != 3:
+            raise ConfigError(
+                f"{path}: surfaces.{name}.colour needs three values (R, G, B), got {len(colour)}"
+            )
+        if any(not 0 <= int(c) <= 255 for c in colour):
+            raise ConfigError(f"{path}: surfaces.{name}.colour values must be 0-255")
+
         surface = Surface(
             name=str(name),
             grip_scale=float(values["grip_scale"]),
             stiffness_scale=float(values["stiffness_scale"]),
             rolling_resistance=float(values["rolling_resistance_m_s2"]),
             wet_grip=tuple(float(v) for v in wet),
+            colour=tuple(int(c) for c in colour),
         )
         if any(v <= 0.0 for v in surface.wet_grip):
             raise ConfigError(f"{path}: surfaces.{name}.wet_grip values must be positive")
