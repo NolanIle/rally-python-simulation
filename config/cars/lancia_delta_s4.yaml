@@ -8,6 +8,13 @@
 #   dynamic   - yaw_inertia, cg_to_front/rear, the whole tyres block
 # Pick the model in config/sim/*.yaml.
 name: Lancia Delta S4
+# Martini Racing, as the works S4 ran in 1985-86: white car, with the dark
+# blue and red stripes over it. Drawing only -- the physics never reads these.
+# A second car brings its own livery rather than inheriting this one.
+livery:
+  body: [238, 238, 234]        # Martini white, very slightly warm
+  stripe: [32, 58, 128]        # the dark blue
+  accent: [196, 30, 46]        # the red
 mass_kg: 1050                  # estimate, including crew and fuel
 max_power_kw: 360              # estimate, rally trim usually quoted around 480 hp
 wheelbase_m: 2.44              # approximate published figure, verify
