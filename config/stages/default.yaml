@@ -5,9 +5,16 @@
 #                runs can be compared; --seed on the command line overrides
 #                this when you just want a different one.
 #   length_m   - how long. Accurate within a few percent from 500 m up.
-#   width_m    - road width; leaving it is what counts as going off.
+#   width_m    - road width; leaving it is what counts as going off. Either
+#                one number for a road of constant width, or [narrow, wide]
+#                to have it vary: twisty sections become single-track lanes
+#                and fast ones open out, with the odd pinch in between.
 #   surfaces   - which surfaces appear, by name, from the surface file. They
-#                are laid down in runs of a few hundred metres, not mixed.
+#                are laid down in runs of a few hundred metres, and the joins
+#                between them are blended rather than abrupt.
+#   verge      - what lies beyond the edge of the road, by name. Running wide
+#                onto it costs grip and a lot of speed. Leave it out and
+#                leaving the road costs nothing at all.
 #   wetness    - 0 dry, 1 soaked. Each surface responds differently: tarmac
 #                is slippery from the first drop, gravel packs and briefly
 #                grips better before it floods.
@@ -15,9 +22,10 @@
 
 seed: 1
 length_m: 2500
-width_m: 7.0
+width_m: [4.0, 7.5]            # a mixed stage: lanes through to open road
 
 surfaces: [tarmac, gravel]
 wetness: 0.0
+verge: grass                   # grass banks and ditches either side
 
 elevation_amplitude_m: 18

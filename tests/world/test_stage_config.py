@@ -35,7 +35,8 @@ def test_there_are_stages_to_load():
 def test_every_shipped_stage_loads(name):
     settings = load_stage(STAGES / name, SURFACE_FILE)
     assert settings.length > 0
-    assert settings.width > 0
+    narrow, wide = settings.width
+    assert 0 < narrow <= wide
     assert settings.surfaces
     assert 0.0 <= settings.wetness <= 1.0
 
@@ -46,10 +47,15 @@ def test_the_default_stage_matches_what_the_sandbox_used_to_hardcode():
     Before stage files existed the sandbox hardcoded seed 1, 7 m wide, tarmac
     and gravel. config/stages/default.yaml has to keep saying that, or
     everyone's reference stage silently changes.
+
+    The width is now a range rather than a flat 7 m, which *is* a deliberate
+    change to the default road: the point of varying width is that the
+    reference stage shows it off. The old 7 m sits inside the range.
     """
     settings = load_stage(STAGES / "default.yaml", SURFACE_FILE)
     assert settings.seed == 1
-    assert settings.width == 7.0
+    narrow, wide = settings.width
+    assert narrow < 7.0 < wide
     assert settings.wetness == 0.0
     assert [s.name for s in settings.surfaces] == ["tarmac", "gravel"]
 
@@ -187,3 +193,31 @@ def test_every_shipped_stage_generates_a_drivable_road(name):
 
     assert np.isfinite(speed).all()
     assert speed.min() * 3.6 > 5.0, f"{name} has a corner needing a crawl"
+
+
+def test_a_stage_can_name_a_verge():
+    settings = load_stage(STAGES / "default.yaml", SURFACE_FILE)
+    assert settings.verge is not None
+    assert settings.verge.grip_scale < min(s.grip_scale for s in settings.surfaces)
+
+
+def test_the_verge_gets_wet_with_the_road():
+    """Rain falls on the verge too, so it has to be wetted alongside."""
+    wet = load_stage(STAGES / "gravel_wet.yaml", SURFACE_FILE)
+    assert wet.verge is not None
+    assert "wet" in wet.verge.name
+
+
+def test_a_stage_without_a_verge_is_valid(tmp_path):
+    """Leaving the road cost nothing before verges existed, and a stage file
+    that says nothing about one must keep behaving that way."""
+    data = stage_data()
+    data.pop("verge", None)
+    assert load_stage(write(tmp_path, data), SURFACE_FILE).verge is None
+
+
+def test_an_unknown_verge_is_rejected(tmp_path):
+    data = stage_data()
+    data["verge"] = "marshmallow"
+    with pytest.raises(ConfigError, match="verge"):
+        load_stage(write(tmp_path, data), SURFACE_FILE)
