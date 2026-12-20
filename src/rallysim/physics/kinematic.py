@@ -34,7 +34,10 @@ from rallysim.core.state import (
     Y,
     YAW,
 )
+from rallysim.physics.terrain import FLAT, Terrain
 
+
+GRAVITY = 9.81
 
 REVERSE_ENGAGE_SPEED = 0.2  # [m/s] below this the brake engages reverse
 
@@ -45,7 +48,13 @@ class KinematicBicycle:
     def __init__(self, params: CarParams) -> None:
         self.params = params
 
-    def step(self, state: np.ndarray, inputs: np.ndarray, dt: float) -> np.ndarray:
+    def step(
+        self,
+        state: np.ndarray,
+        inputs: np.ndarray,
+        dt: float,
+        terrain: Terrain = FLAT,
+    ) -> np.ndarray:
         p = self.params
 
         steer_cmd = np.clip(inputs[:, STEER_IN], -1.0, 1.0)
@@ -80,8 +89,10 @@ class KinematicBicycle:
         )
 
         # Resistance opposes the direction the car is actually moving, which is
-        # not always the direction the drivetrain is pushing.
-        resistance = p.rolling_resistance + p.drag_coeff * speed * speed
+        # not always the direction the drivetrain is pushing. Loose surfaces
+        # drag the car back more than tarmac does.
+        resistance = p.rolling_resistance + terrain.surface.rolling_resistance
+        resistance += p.drag_coeff * speed * speed
         # Whichever pedal is not driving acts as the brake: the throttle stops a
         # reversing car, the brake stops a forward one.
         resistance += np.where(in_reverse, throttle * p.max_brake, brake * p.max_brake)
@@ -91,6 +102,8 @@ class KinematicBicycle:
         # At a standstill np.sign(v) is 0, which would let resistance vanish and
         # the car creep off on rolling resistance alone. Oppose the drive instead.
         accel = np.where(stopped & (speed < 1e-9), direction * drive, accel)
+        # Gravity along the road: a climb holds the car back, a descent helps.
+        accel = accel - GRAVITY * np.sin(terrain.slope)
         v_new = v + accel * dt
 
         # Coasting must stop at zero rather than reversing through it.
@@ -104,10 +117,18 @@ class KinematicBicycle:
         # Saturating smoothly keeps the response monotonic in steering input
         # while staying strictly under the limit; see the module docstring for
         # why a hard clip does not.
+        # This model has no tyres, so the surface scales its one grip number
+        # directly. Going over a crest takes grip away in the same proportion
+        # as it takes weight off the wheels.
+        lift = max(1.0 - terrain.vertical_curvature * float(np.max(speed)) ** 2 / GRAVITY, 0.0)
+        grip = p.max_lateral_accel * terrain.surface.grip_scale * lift
+
         speed_new = np.abs(v_new)
         asked = v_new / p.wheelbase * np.tan(steer)
-        max_yaw_rate = p.max_lateral_accel / np.maximum(speed_new, 0.1)
-        yaw_rate = asked * max_yaw_rate / (np.abs(asked) + max_yaw_rate)
+        max_yaw_rate = grip / np.maximum(speed_new, 0.1)
+        # Floor the divisor: a crest can take every bit of grip away, and with
+        # the wheels straight as well both terms would be zero.
+        yaw_rate = asked * max_yaw_rate / np.maximum(np.abs(asked) + max_yaw_rate, 1e-9)
 
         yaw = state[:, YAW] + yaw_rate * dt
         yaw = (yaw + np.pi) % (2.0 * np.pi) - np.pi

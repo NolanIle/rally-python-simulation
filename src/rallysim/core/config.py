@@ -49,6 +49,14 @@ class CarParams:
     front_roll_fraction: float  # 0..1, share of lateral weight transfer on the front axle
     tyre_front: TyreParams
     tyre_rear: TyreParams
+    # How the car is painted, RGB: body, stripe, accent. Drawing only -- no
+    # model reads it. Optional, so a car file written before liveries existed
+    # still loads, and gets a plain red.
+    livery: tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]] = (
+        (176, 48, 40),
+        (120, 30, 26),
+        (255, 206, 72),
+    )
 
 
 _CAR_KEYS = (
@@ -92,6 +100,31 @@ def _require_keys(data: dict[str, Any], keys: tuple[str, ...], path: Path) -> No
     missing = [k for k in keys if k not in data]
     if missing:
         raise ConfigError(f"{path}: missing keys {missing}")
+
+
+def _load_livery(data: dict[str, Any], path: Path) -> dict[str, Any]:
+    """Read the optional `livery` block, as kwargs for CarParams.
+
+    Returns nothing at all when the car file has no livery, so the dataclass
+    default applies rather than this having to repeat it.
+    """
+    block = data.get("livery")
+    if block is None:
+        return {}
+    if not isinstance(block, dict):
+        raise ConfigError(f"{path}: livery must be a mapping of body/stripe/accent")
+
+    colours = []
+    for part in ("body", "stripe", "accent"):
+        if part not in block:
+            raise ConfigError(f"{path}: livery is missing {part}")
+        value = block[part]
+        if len(value) != 3:
+            raise ConfigError(f"{path}: livery.{part} needs three values (R, G, B)")
+        if any(not 0 <= int(c) <= 255 for c in value):
+            raise ConfigError(f"{path}: livery.{part} values must be 0-255")
+        colours.append(tuple(int(c) for c in value))
+    return {"livery": tuple(colours)}
 
 
 def _load_tyre(data: dict[str, Any], axle: str, path: Path) -> TyreParams:
@@ -160,6 +193,7 @@ def load_car(path: str | Path) -> CarParams:
         front_roll_fraction=float(data["front_roll_fraction"]),
         tyre_front=_load_tyre(data, "front", path),
         tyre_rear=_load_tyre(data, "rear", path),
+        **_load_livery(data, path),
     )
 
     positive = {

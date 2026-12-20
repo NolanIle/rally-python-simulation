@@ -42,7 +42,8 @@ from rallysim.core.state import (
     YAW,
     YAW_RATE,
 )
-from rallysim.physics.tyre import friction_circle, lateral_force, peak_slip_angle
+from rallysim.physics.terrain import FLAT, Surface, Terrain, on_surface
+from rallysim.physics.tyre import TyreParams, friction_circle, lateral_force, peak_slip_angle
 
 GRAVITY = 9.81
 
@@ -66,9 +67,27 @@ class DynamicBicycle:
         self.blend_speed_low = blend_speed_low
         self.blend_speed_high = blend_speed_high
         # Cached because finding the peak is a numerical search.
-        self._peak_slip = peak_slip_angle(params.tyre_front)
+        # Cached per surface: the steering cap needs the peak slip angle every
+        # step, and finding it is a 2000-point search.
+        self._tyre_cache: dict[Surface, tuple[TyreParams, TyreParams, float]] = {}
 
-    def step(self, state: np.ndarray, inputs: np.ndarray, dt: float) -> np.ndarray:
+    def _tyres_for(self, surface: Surface) -> tuple[TyreParams, TyreParams, float]:
+        """Front tyre, rear tyre and front peak slip angle on this surface."""
+        cached = self._tyre_cache.get(surface)
+        if cached is None:
+            front = on_surface(self.params.tyre_front, surface)
+            rear = on_surface(self.params.tyre_rear, surface)
+            cached = (front, rear, peak_slip_angle(front))
+            self._tyre_cache[surface] = cached
+        return cached
+
+    def step(
+        self,
+        state: np.ndarray,
+        inputs: np.ndarray,
+        dt: float,
+        terrain: Terrain = FLAT,
+    ) -> np.ndarray:
         p = self.params
 
         steer_cmd = np.clip(inputs[:, STEER_IN], -1.0, 1.0)
@@ -88,10 +107,9 @@ class DynamicBicycle:
         # the Ackermann angle plus part of the peak slip -- part, because body
         # slip already supplies the rest. Below ~30 km/h this exceeds max_steer
         # and full lock comes back for hairpins.
-        grip_limit = max(p.tyre_front.friction, p.tyre_rear.friction) * GRAVITY
-        usable_steer = (
-            p.wheelbase * grip_limit / np.maximum(speed, 1.0) ** 2 + 0.5 * self._peak_slip
-        )
+        tyre_front, tyre_rear, peak_slip = self._tyres_for(terrain.surface)
+        grip_limit = max(tyre_front.friction, tyre_rear.friction) * GRAVITY
+        usable_steer = p.wheelbase * grip_limit / np.maximum(speed, 1.0) ** 2 + 0.5 * peak_slip
         max_angle = np.minimum(usable_steer, p.max_steer)
         target = steer_cmd * max_angle
         max_change = p.steer_rate * dt
@@ -114,19 +132,26 @@ class DynamicBicycle:
         braking = np.where(in_reverse, throttle * p.max_brake, brake * p.max_brake)
         handbraking = handbrake * p.handbrake_decel
 
-        resistance = p.rolling_resistance + p.drag_coeff * speed * speed
+        # Loose surfaces drag the car back more than tarmac does.
+        resistance = p.rolling_resistance + terrain.surface.rolling_resistance
+        resistance += p.drag_coeff * speed * speed
         resistance += braking + handbraking
 
         accel_long = direction * drive - np.sign(vx) * resistance
         # At a standstill np.sign is 0, which would let the car creep off on
         # rolling resistance alone; oppose the drive instead.
         accel_long = np.where(stopped & (speed < 1e-9), direction * drive, accel_long)
+        # Gravity along the road: a climb holds the car back, a descent helps.
+        accel_long = accel_long - GRAVITY * np.sin(terrain.slope)
 
         # Axle loads: the static split from the centre of gravity, plus
         # longitudinal transfer so braking loads the front and power loads the
         # rear. Per-axle for now; a four-wheel model would split these sideways
         # as well.
-        weight = p.mass * GRAVITY
+        # Over a crest the road falls away and the car weighs less against it;
+        # through a dip it weighs more. Floored at zero: this model does not fly.
+        lift = np.maximum(1.0 - terrain.vertical_curvature * vx * vx / GRAVITY, 0.0)
+        weight = p.mass * GRAVITY * lift
         static_front = weight * p.cg_to_rear / p.wheelbase
         static_rear = weight * p.cg_to_front / p.wheelbase
         transfer = p.mass * accel_long * p.cg_height / p.wheelbase
@@ -144,8 +169,8 @@ class DynamicBicycle:
         # Reference loads are the static ones, so grip matches the configured
         # friction at rest and only changes as weight transfers.
         rear_grip = 1.0 - HANDBRAKE_GRIP_LOSS * handbrake
-        force_front = lateral_force(slip_front, load_front, p.tyre_front, static_front)
-        force_rear = lateral_force(slip_rear, load_rear * rear_grip, p.tyre_rear, static_rear)
+        force_front = lateral_force(slip_front, load_front, tyre_front, static_front)
+        force_rear = lateral_force(slip_rear, load_rear * rear_grip, tyre_rear, static_rear)
 
         # Friction circle: grip spent driving or braking is unavailable for
         # cornering. How much each axle spends depends on where the force goes
@@ -169,11 +194,9 @@ class DynamicBicycle:
             - handbrake_force
         )
 
-        _, force_front = friction_circle(
-            long_front, force_front, p.tyre_front.friction * load_front
-        )
+        _, force_front = friction_circle(long_front, force_front, tyre_front.friction * load_front)
         _, force_rear = friction_circle(
-            long_rear, force_rear, p.tyre_rear.friction * load_rear * rear_grip
+            long_rear, force_rear, tyre_rear.friction * load_rear * rear_grip
         )
 
         accel_lat = (force_front * np.cos(steer) + force_rear) / p.mass - yaw_rate * vx

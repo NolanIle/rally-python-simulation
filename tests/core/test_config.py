@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+
 from rallysim.core.config import MODELS, ConfigError, load_car, load_sim
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -191,3 +192,36 @@ def test_top_level_must_be_a_mapping(tmp_path):
     path.write_text("- a\n- b\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="mapping"):
         load_car(path)
+
+
+def test_the_shipped_car_has_a_livery():
+    """Drawing only, but a car file is where it belongs: a second car brings
+    its own colours rather than inheriting the first car's."""
+    livery = load_car(CAR_FILE).livery
+    assert len(livery) == 3
+    for colour in livery:
+        assert len(colour) == 3
+        assert all(isinstance(c, int) and 0 <= c <= 255 for c in colour)
+
+
+def test_a_car_without_a_livery_gets_a_default(tmp_path):
+    """So a car file written before liveries existed still loads."""
+    data = car_data()
+    del data["livery"]
+    assert load_car(write(tmp_path, data)).livery == (
+        (176, 48, 40),
+        (120, 30, 26),
+        (255, 206, 72),
+    )
+
+
+def test_a_malformed_livery_is_rejected(tmp_path):
+    for broken in (
+        {"body": [1, 2, 3], "stripe": [1, 2, 3]},  # missing accent
+        {"body": [1, 2], "stripe": [1, 2, 3], "accent": [1, 2, 3]},  # short colour
+        {"body": [1, 2, 300], "stripe": [1, 2, 3], "accent": [1, 2, 3]},  # out of range
+    ):
+        data = car_data()
+        data["livery"] = broken
+        with pytest.raises(ConfigError, match="livery"):
+            load_car(write(tmp_path, data))

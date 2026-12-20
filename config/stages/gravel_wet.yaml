@@ -1,0 +1,15 @@
+# A wet gravel stage: the classic rally surface, after rain.
+#
+# At this wetness gravel is past the point where packing helps and into the
+# part where it washes out, so grip is below its dry figure. See
+# config/surfaces/default.yaml for the curve.
+
+seed: 4
+length_m: 3000
+width_m: [3.5, 6.5]            # forest roads: tight, and tighter still in places
+
+surfaces: [gravel, loose_gravel]
+wetness: 0.6
+verge: grass                   # forest stages run between the trees
+
+elevation_amplitude_m: 25      # forest stages tend to be hillier

@@ -1,0 +1,85 @@
+# What the road can be made of. Each surface scales the car's own tyres, so a
+# car keeps one set of tyre coefficients and the road says how much of that
+# grip is actually there.
+#
+#   grip_scale        - peak force, relative to the car's nominal surface. The
+#                       car file is tuned for dry tarmac, so tarmac is 1.0.
+#   stiffness_scale   - how fast grip builds with slip. Lower moves the force
+#                       peak to a larger slip angle, which is why loose
+#                       surfaces feel floaty instead of just slow: tarmac peaks
+#                       around 7 deg of slip, ice around 16.
+#   rolling_resistance_m_s2 - absolute, not a scale. Loose surfaces drag.
+#   colour            - RGB, for drawing only; the physics never reads it.
+#                       Kept here so a surface file describes a surface
+#                       completely, rather than needing a matching edit in
+#                       the renderer. Wet surfaces are darkened automatically.
+#   wet_grip          - how the surface responds to water, at dry / wet /
+#                       soaked, as multipliers on grip_scale. Surfaces differ:
+#                       a shower packs loose gravel and briefly adds grip,
+#                       while tarmac is slippery from the first drop. How much
+#                       water is on the road is a property of the stage, not
+#                       of the surface -- see config/stages/.
+#
+# There is no "wet tarmac" entry: that is tarmac at wetness 0.66, and keeping
+# a wet variant of every surface would multiply this list for no gain.
+#
+# Every value is an estimate. Corner radii quoted below are for this car at
+# 100 km/h, to give a sense of scale.
+
+surfaces:
+  tarmac:
+    grip_scale: 1.00             # the car is tuned for this; ~57 m radius
+    stiffness_scale: 1.00
+    rolling_resistance_m_s2: 0.15
+    colour: [84, 84, 90]           # dark grey asphalt
+    wet_grip: [1.00, 0.86, 0.74]   # slippery from the first drop
+
+  gravel:
+    grip_scale: 0.63             # ~90 m radius
+    stiffness_scale: 0.70        # noticeably floatier; peaks near 10 deg slip
+    rolling_resistance_m_s2: 0.30
+    colour: [150, 126, 96]         # brown, packed
+    wet_grip: [1.00, 1.04, 0.70]   # a shower packs it, a downpour floods it
+
+  loose_gravel:
+    grip_scale: 0.52             # deep or freshly swept; ~109 m radius
+    stiffness_scale: 0.60
+    rolling_resistance_m_s2: 0.40
+    colour: [178, 156, 122]    # paler, deeper stones
+    wet_grip: [1.00, 1.08, 0.62]  # packs more, then washes away
+
+  snow:
+    grip_scale: 0.33             # ~170 m radius; peaks near 13 deg slip
+    stiffness_scale: 0.55
+    rolling_resistance_m_s2: 0.35
+    colour: [226, 230, 238]        # near-white, faintly blue
+    wet_grip: [1.00, 0.80, 0.55]   # slush is worse than dry snow
+
+  ice:
+    grip_scale: 0.15             # ~382 m radius; peaks near 16 deg slip
+    stiffness_scale: 0.45
+    rolling_resistance_m_s2: 0.12
+    colour: [176, 206, 220]        # blue-grey, and it shows
+    wet_grip: [1.00, 0.70, 0.55]   # wet ice is the worst surface there is
+
+  # Verges: what is beyond the edge of the road. Nothing marks these out as
+  # special -- a stage names one as its `verge` and the rest are road. The
+  # drag matters more than the grip: it is what actually costs the time.
+  grass:
+    grip_scale: 0.40             # estimate, between snow and loose gravel.
+                                 # Deliberately above ice: you can drive on
+                                 # grass, it is just slow and vague.
+    stiffness_scale: 0.50        # vague as well as slow; peaks late
+    rolling_resistance_m_s2: 1.20  # four times gravel, and the real penalty
+    colour: [78, 104, 56]          # green, clearly not road
+    wet_grip: [1.00, 0.72, 0.48]   # wet grass is genuinely treacherous
+
+  snowbank:
+    grip_scale: 0.22             # estimate; a winter verge is soft, not hard
+    stiffness_scale: 0.45
+    rolling_resistance_m_s2: 2.00  # ploughing through it scrubs speed fast
+    colour: [150, 160, 178]        # ploughed banks are greyer and dirtier
+                                   # than the road's own snow, and need to
+                                   # be: at a closer shade the road edge was
+                                   # invisible against them
+    wet_grip: [1.00, 0.85, 0.65]

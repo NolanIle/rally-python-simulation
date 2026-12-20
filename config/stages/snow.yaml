@@ -1,0 +1,17 @@
+# A winter stage: snow throughout, with ice where the road stays shaded.
+#
+# Ice is a surface rather than a condition, because a frozen patch belongs to
+# a stretch of road -- unlike water, which falls on all of it.
+#
+# Expect this to be slow. Snow gives the car about a third of its tarmac grip
+# and ice about a seventh, so corner entry speeds are far lower than they look.
+
+seed: 7
+length_m: 4000
+width_m: [5.0, 9.0]            # snowbanks aside, winter roads read wider
+
+surfaces: [snow, ice]
+wetness: 0.3                   # some melting underfoot
+verge: snowbank                # ploughed banks, soft and slow
+
+elevation_amplitude_m: 14      # gentler, to keep it drivable at all

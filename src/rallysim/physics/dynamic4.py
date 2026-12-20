@@ -37,7 +37,8 @@ from rallysim.core.state import (
     YAW,
     YAW_RATE,
 )
-from rallysim.physics.tyre import friction_circle, lateral_force, peak_slip_angle
+from rallysim.physics.terrain import FLAT, Surface, Terrain, on_surface
+from rallysim.physics.tyre import TyreParams, friction_circle, lateral_force, peak_slip_angle
 
 GRAVITY = 9.81
 
@@ -59,9 +60,29 @@ class FourWheelDynamic:
         self.params = params
         self.blend_speed_low = blend_speed_low
         self.blend_speed_high = blend_speed_high
-        self._peak_slip = peak_slip_angle(params.tyre_front)
+        # Finding the peak is a 2000-point search, and the steering cap needs
+        # it every step. There are only ever a handful of surfaces, so cache
+        # per surface rather than recomputing or -- worse -- using the car's
+        # nominal tyres and over-steering the car on ice.
+        self._tyre_cache: dict[Surface, tuple[TyreParams, TyreParams, float]] = {}
 
-    def step(self, state: np.ndarray, inputs: np.ndarray, dt: float) -> np.ndarray:
+    def _tyres_for(self, surface: Surface) -> tuple[TyreParams, TyreParams, float]:
+        """Front tyre, rear tyre and front peak slip angle on this surface."""
+        cached = self._tyre_cache.get(surface)
+        if cached is None:
+            front = on_surface(self.params.tyre_front, surface)
+            rear = on_surface(self.params.tyre_rear, surface)
+            cached = (front, rear, peak_slip_angle(front))
+            self._tyre_cache[surface] = cached
+        return cached
+
+    def step(
+        self,
+        state: np.ndarray,
+        inputs: np.ndarray,
+        dt: float,
+        terrain: Terrain = FLAT,
+    ) -> np.ndarray:
         p = self.params
 
         steer_cmd = np.clip(inputs[:, STEER_IN], -1.0, 1.0)
@@ -74,13 +95,18 @@ class FourWheelDynamic:
         yaw_rate = state[:, YAW_RATE]
         speed = np.abs(vx)
 
+        # The tyres as this surface leaves them. Everything below uses these
+        # rather than the car's nominal tyres, the steering cap included: a
+        # softer surface makes its best force at a larger slip angle, so more
+        # lock is usable, not less. That matches how a loose surface is driven
+        # -- the wheels are pointed further in because the car is sliding.
+        tyre_front, tyre_rear, peak_slip = self._tyres_for(terrain.surface)
+
         # Full travel maps onto the angle the front tyre can use rather than
         # onto full lock; see dynamic.py for why steering past the tyre's peak
         # slip turns the car more slowly.
-        grip_limit = max(p.tyre_front.friction, p.tyre_rear.friction) * GRAVITY
-        usable_steer = (
-            p.wheelbase * grip_limit / np.maximum(speed, 1.0) ** 2 + 0.5 * self._peak_slip
-        )
+        grip_limit = max(tyre_front.friction, tyre_rear.friction) * GRAVITY
+        usable_steer = p.wheelbase * grip_limit / np.maximum(speed, 1.0) ** 2 + 0.5 * peak_slip
         max_angle = np.minimum(usable_steer, p.max_steer)
         target = steer_cmd * max_angle
         max_change = p.steer_rate * dt
@@ -101,11 +127,16 @@ class FourWheelDynamic:
         braking = np.where(in_reverse, throttle * p.max_brake, brake * p.max_brake)
         handbraking = handbrake * p.handbrake_decel
 
-        resistance = p.rolling_resistance + p.drag_coeff * speed * speed
+        # Loose surfaces drag the car back more than tarmac does.
+        resistance = p.rolling_resistance + terrain.surface.rolling_resistance
+        resistance += p.drag_coeff * speed * speed
         resistance += braking + handbraking
 
         accel_long = direction * drive - np.sign(vx) * resistance
         accel_long = np.where(stopped & (speed < 1e-9), direction * drive, accel_long)
+        # Gravity along the road: a climb holds the car back, a descent pushes
+        # it on, whichever way it happens to be pointing.
+        accel_long = accel_long - GRAVITY * np.sin(terrain.slope)
 
         weight = p.mass * GRAVITY
         static_front = weight * p.cg_to_rear / p.wheelbase
@@ -113,7 +144,7 @@ class FourWheelDynamic:
         reference_front = static_front / 2.0
         reference_rear = static_rear / 2.0
 
-        loads = self._wheel_loads(vx, yaw_rate, accel_long)
+        loads = self._wheel_loads(vx, yaw_rate, accel_long, terrain.vertical_curvature)
         load_fl, load_fr, load_rl, load_rr = loads[0], loads[1], loads[2], loads[3]
 
         # --- slip angles ---
@@ -125,10 +156,10 @@ class FourWheelDynamic:
         slip_rear = np.arctan2(vy - yaw_rate * p.cg_to_rear, vx_safe)
 
         rear_grip = 1.0 - HANDBRAKE_GRIP_LOSS * handbrake
-        force_fl = lateral_force(slip_front, load_fl, p.tyre_front, reference_front)
-        force_fr = lateral_force(slip_front, load_fr, p.tyre_front, reference_front)
-        force_rl = lateral_force(slip_rear, load_rl * rear_grip, p.tyre_rear, reference_rear)
-        force_rr = lateral_force(slip_rear, load_rr * rear_grip, p.tyre_rear, reference_rear)
+        force_fl = lateral_force(slip_front, load_fl, tyre_front, reference_front)
+        force_fr = lateral_force(slip_front, load_fr, tyre_front, reference_front)
+        force_rl = lateral_force(slip_rear, load_rl * rear_grip, tyre_rear, reference_rear)
+        force_rr = lateral_force(slip_rear, load_rr * rear_grip, tyre_rear, reference_rear)
 
         # --- longitudinal force per wheel ---
         # Drive goes through the driven axles and splits evenly left to right;
@@ -146,10 +177,10 @@ class FourWheelDynamic:
         long_rl = drive_rear - brake_force * load_rl / total_load - handbrake_force / 2.0
         long_rr = drive_rear - brake_force * load_rr / total_load - handbrake_force / 2.0
 
-        _, force_fl = friction_circle(long_fl, force_fl, p.tyre_front.friction * load_fl)
-        _, force_fr = friction_circle(long_fr, force_fr, p.tyre_front.friction * load_fr)
-        _, force_rl = friction_circle(long_rl, force_rl, p.tyre_rear.friction * load_rl * rear_grip)
-        _, force_rr = friction_circle(long_rr, force_rr, p.tyre_rear.friction * load_rr * rear_grip)
+        _, force_fl = friction_circle(long_fl, force_fl, tyre_front.friction * load_fl)
+        _, force_fr = friction_circle(long_fr, force_fr, tyre_front.friction * load_fr)
+        _, force_rl = friction_circle(long_rl, force_rl, tyre_rear.friction * load_rl * rear_grip)
+        _, force_rr = friction_circle(long_rr, force_rr, tyre_rear.friction * load_rr * rear_grip)
 
         force_front = force_fl + force_fr
         force_rear = force_rl + force_rr
@@ -197,7 +228,11 @@ class FourWheelDynamic:
         return new_state
 
     def _wheel_loads(
-        self, vx: np.ndarray, yaw_rate: np.ndarray, accel_long: np.ndarray
+        self,
+        vx: np.ndarray,
+        yaw_rate: np.ndarray,
+        accel_long: np.ndarray,
+        vertical_curvature: float = 0.0,
     ) -> np.ndarray:
         """Vertical load on each wheel [N], as (4, n_cars) front-left first.
 
@@ -207,9 +242,20 @@ class FourWheelDynamic:
         tyre forces, which depend on these loads, so solving it properly would
         need iteration. At 200 Hz the one-step lag is 5 ms, and the fore-aft
         term in dynamic.py already works the same way.
+
+        Going over a crest throws the car light and through a dip presses it
+        down, which changes how much the whole car weighs against the road.
+        Everything below scales with that, so the transfer caps stay honest:
+        a car at half weight over a brow lifts a wheel at half the cornering
+        force it normally would.
         """
         p = self.params
-        weight = p.mass * GRAVITY
+        # Over a crest the road falls away under the car, so it needs less than
+        # its own weight to stay on the ground. Floored at zero: a car light
+        # enough to leave the road just makes no force, since this model does
+        # not fly.
+        lift = np.maximum(1.0 - vertical_curvature * vx * vx / GRAVITY, 0.0)
+        weight = p.mass * GRAVITY * lift
         static_front = weight * p.cg_to_rear / p.wheelbase
         static_rear = weight * p.cg_to_front / p.wheelbase
 
@@ -245,7 +291,12 @@ class FourWheelDynamic:
             ]
         )
 
-    def wheel_loads(self, state: np.ndarray, accel_long: np.ndarray | float = 0.0) -> np.ndarray:
+    def wheel_loads(
+        self,
+        state: np.ndarray,
+        accel_long: np.ndarray | float = 0.0,
+        vertical_curvature: float = 0.0,
+    ) -> np.ndarray:
         """Vertical load on each wheel [N], as (n_cars, 4) front-left first.
 
         For telemetry and tests. `accel_long` is the car's current longitudinal
@@ -253,4 +304,4 @@ class FourWheelDynamic:
         loads for a car that is neither accelerating nor braking.
         """
         accel = np.broadcast_to(np.asarray(accel_long, dtype=float), state[:, SPEED].shape)
-        return self._wheel_loads(state[:, SPEED], state[:, YAW_RATE], accel).T
+        return self._wheel_loads(state[:, SPEED], state[:, YAW_RATE], accel, vertical_curvature).T
