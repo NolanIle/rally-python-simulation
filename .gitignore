@@ -6,3 +6,6 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+
+# Screenshots from the drive and render probes
+.shots/

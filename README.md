@@ -71,6 +71,25 @@ can learn.
 Three are shipped: `default.yaml` (tarmac and gravel, dry), `gravel_wet.yaml`
 and `snow.yaml`. Copy one to make your own.
 
+A stage's width varies along it: twisty sections narrow to a single-track
+lane, fast ones open out, and the odd bridge or gateway pinches tighter still.
+`width_m` takes either one number for a road of constant width or
+`[narrow, wide]` for one that varies. Where one surface meets another the join
+is blended rather than abrupt, and asymmetrically — coming back onto tarmac
+takes three times longer to clear than dropping onto gravel, because a real
+junction stays coated in dragged-out material well past the edge.
+
+To see what a stage looks like without driving it:
+
+```bash
+uv run python scripts/stage_report.py                      # all shipped stages
+uv run python scripts/stage_report.py config/stages/snow.yaml
+uv run python scripts/stage_report.py --seeds 20           # sweep seeds instead
+```
+
+It prints the width profile, corner mix, surface joins and how close the road
+comes to crossing itself.
+
 ### Configuration
 
 Four directories, each answering a different question:
@@ -88,6 +107,17 @@ same model on any stage.
 Surfaces respond to water individually rather than through one global factor —
 a stage's `wetness` makes tarmac slippery from the first drop, while gravel
 packs and briefly grips *better* before it floods.
+
+Each surface also carries a colour, so the road is drawn as what it is made
+of: grey tarmac, brown gravel, white snow, blue-grey ice, all darkening as
+they get wetter. A car file carries a `livery` the same way, which is why the
+shipped Delta S4 is in Martini colours. Both are drawing only — no model reads
+them — and both are optional, so a file written before they existed still
+loads.
+
+The car shows what it is doing as well as where it is: the body warms and its
+outline glows as it slides, the front wheels are drawn at the angle they are
+actually turned to, and the lights follow the pedals.
 
 **Keyboard**
 
@@ -150,7 +180,24 @@ src/rallysim/
 config/cars/      vehicle parameter files
 config/sim/       which model, timestep
 config/stages/    what road to drive on
-config/surfaces/  how each surface grips, wet and dry
+config/surfaces/  how each surface grips, looks, wet and dry
 config/launch/    launch files
+scripts/          probes: handling, stage shape, scripted driving
 tests/            pytest suite
 ```
+
+## Probes
+
+Three scripts for looking at behaviour rather than asserting on it. None is
+part of the sim; they exist because some questions are easier answered by
+measuring than by reading code.
+
+| | question |
+| --- | --- |
+| `handling_probe.py` | how does the car behave? grip, slip angles, surfaces |
+| `stage_report.py` | what does this stage look like? |
+| `drive_probe.py` | can a stage actually be driven, and where does it go wrong? |
+
+`drive_probe.py` drives the real sandbox with scripted input and reports where
+and why a run ended. It is a test harness, not a driver — the real one is
+still to come.
